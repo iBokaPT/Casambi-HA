@@ -24,5 +24,33 @@
                 "title": "Configureer uw Casambi netwerk"
             }
         }
+    },
+    "options": {
+        "step": {
+            "init": {
+                "title": "Objecten kiezen voor import",
+                "description": "Selecteer de armaturen en groepen voor import. Selecteer bij een scène Importeren om een entiteit te maken. Kies ook Als lamp om de helderheid te regelen. Wijzigingen in het netwerk worden zichtbaar na het herladen van de integratie.",
+                "data": {
+                    "units": "Armaturen",
+                    "groups": "Groepen"
+                }
+            },
+            "confirm": {
+                "title": "Betrokken entiteiten controleren",
+                "description": "Bij opslaan worden deze registervermeldingen met hun aangepaste namen en ID’s verwijderd. Pas verwijzingen in automatiseringen, scripts en dashboards aan. Wijzig bij omzetting van scène naar lamp ook de actie naar light.turn_on en omgekeerd.\n\n{entities}"
+            }
+        },
+        "abort": {
+            "network_unavailable": "Maak verbinding met het Casambi-netwerk en open de opties opnieuw.",
+            "selection_changed": "De configuratie is gewijzigd. Open de opties opnieuw."
+        }
+    },
+    "selector": {
+        "scene_flags": {
+            "options": {
+                "import": "Importeren",
+                "as_light": "Als lamp"
+            }
+        }
     }
 }

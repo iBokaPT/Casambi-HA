@@ -18,7 +18,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import CasambiApi
-from .const import CONF_IMPORT_GROUPS, DOMAIN
+from .const import DOMAIN
 from .entities import (
     CasambiEntity,
     CasambiNetworkGroup,
@@ -42,16 +42,11 @@ async def async_setup_entry(
         for u in casa_api.get_units([UnitControlType.VERTICAL])
     ]
 
-    group_entities: list[CasambiVerticalNumber] = []
-    if config_entry.data[CONF_IMPORT_GROUPS]:
-        for g in casa_api.get_groups():
-            has_vert = False
-            for u in g.units:
-                if u.unitType.get_control(UnitControlType.VERTICAL) is not None:
-                    has_vert = True
-                    break
-            if has_vert:
-                group_entities.append(CasambiVerticalNumberGroup(casa_api, g))
+    group_entities = [
+        CasambiVerticalNumberGroup(casa_api, group)
+        for group in casa_api.get_groups()
+        if any(u.unitType.get_control(UnitControlType.VERTICAL) for u in group.units)
+    ]
 
     async_add_entities(light_entities + group_entities)
 
@@ -67,7 +62,8 @@ class CasambiVerticalNumber(CasambiEntity, NumberEntity, metaclass=ABCMeta):
     """
 
     def __init__(
-        self, api: CasambiApi,
+        self,
+        api: CasambiApi,
         description: TypedNumberEntityDescription,
         obj: Group | Unit,
     ) -> None:
@@ -123,7 +119,8 @@ class CasambiVerticalNumberGroup(CasambiVerticalNumber, CasambiNetworkGroup):
         """Get the average vertical value of the group."""
         group = cast("Group", self._obj)
         values = [
-            float(unit.state.vertical) for unit in group.units
+            float(unit.state.vertical)
+            for unit in group.units
             if unit.state is not None and unit.state.vertical is not None
         ]
         if values:

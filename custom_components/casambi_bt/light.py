@@ -5,9 +5,17 @@ from __future__ import annotations
 from abc import ABCMeta
 from copy import copy
 import logging
-from typing import Any, Final, cast
+from typing import Any, cast
 
-from CasambiBt import ColorSource, Group, Unit, UnitControlType, UnitState, _operation
+from CasambiBt import (
+    ColorSource,
+    Group,
+    Scene,
+    Unit,
+    UnitControlType,
+    UnitState,
+    _operation,
+)
 
 from homeassistant.components.light import (
     ATTR_BRIGHTNESS,
@@ -20,25 +28,20 @@ from homeassistant.components.light import (
     LightEntityFeature,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.entity import EntityDescription
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import CasambiApi
-from .const import CONF_IMPORT_GROUPS, DOMAIN
+from .const import CASA_LIGHT_CTRL_TYPES, DOMAIN
 from .entities import (
     CasambiEntity,
+    CasambiNetworkEntity,
     CasambiNetworkGroup,
     CasambiUnitEntity,
     TypedEntityDescription,
 )
-
-CASA_LIGHT_CTRL_TYPES: Final[list[UnitControlType]] = [
-    UnitControlType.DIMMER,
-    UnitControlType.RGB,
-    UnitControlType.WHITE,
-    UnitControlType.ONOFF,
-    UnitControlType.TEMPERATURE,
-]
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -51,15 +54,60 @@ async def async_setup_entry(
     """Create the Casambi light entities."""
     casa_api: CasambiApi = hass.data[DOMAIN][config_entry.entry_id]
 
-    light_entities: list[CasambiLight] = [
-        CasambiLightUnit(casa_api, u) for u in casa_api.get_units(CASA_LIGHT_CTRL_TYPES)
-    ]
+    async_add_entities(
+        [
+            *(
+                CasambiLightUnit(casa_api, u)
+                for u in casa_api.get_units(CASA_LIGHT_CTRL_TYPES)
+            ),
+            *(CasambiLightGroup(casa_api, g) for g in casa_api.get_groups()),
+            *(CasambiSceneLight(casa_api, s) for s in casa_api.get_scenes("light")),
+        ]
+    )
 
-    group_entities: list[CasambiLight] = []
-    if config_entry.data[CONF_IMPORT_GROUPS]:
-        group_entities = [CasambiLightGroup(casa_api, g) for g in casa_api.get_groups()]
 
-    async_add_entities(light_entities + group_entities)
+class CasambiSceneLight(CasambiNetworkEntity, LightEntity):
+    """Control relative scene brightness using the scene address."""
+
+    _attr_color_mode = ColorMode.BRIGHTNESS
+    _attr_supported_color_modes = {ColorMode.BRIGHTNESS}
+    _attr_assumed_state = True
+    _attr_is_on = None
+
+    def __init__(self, api: CasambiApi, scene: Scene) -> None:
+        """Use the same Casambi identity as the standard scene."""
+        self._obj: Scene
+        super().__init__(
+            api, EntityDescription(key=str(scene.sceneId), name=scene.name), scene
+        )
+
+    async def async_added_to_hass(self) -> None:
+        """Forget the last command across connection changes."""
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass, self._api.connection_signal, self._connection_changed
+            )
+        )
+
+    @callback
+    def _connection_changed(self) -> None:
+        self._attr_is_on = None
+        self._attr_brightness = None
+        self.async_write_ha_state()
+
+    async def _set_level(self, level: int) -> None:
+        await self._api.casa.switchToScene(self._obj, level)
+        self._attr_brightness = level
+        self._attr_is_on = level > 0
+        self.async_write_ha_state()
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Activate the scene at the requested relative level."""
+        await self._set_level(kwargs.get(ATTR_BRIGHTNESS, 255))
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Set only this scene to relative level zero."""
+        await self._set_level(0)
 
 
 class CasambiLight(CasambiEntity, LightEntity, metaclass=ABCMeta):

@@ -31,5 +31,33 @@
                 "title": "Bitte bestätige dein Netzwerk Passwort."
             }
         }
+    },
+    "options": {
+        "step": {
+            "init": {
+                "title": "Objekte für den Import auswählen",
+                "description": "Leuchten und Gruppen für den Import auswählen. Bei jeder Szene erzeugt Importieren eine Entität. Als Licht ermöglicht zusätzlich das Dimmen. Netzwerkänderungen werden nach dem Neuladen der Integration angezeigt.",
+                "data": {
+                    "units": "Leuchten",
+                    "groups": "Gruppen"
+                }
+            },
+            "confirm": {
+                "title": "Betroffene Entitäten prüfen",
+                "description": "Beim Speichern werden folgende Registereinträge mit ihren benutzerdefinierten Namen und IDs entfernt. Verweise in Automationen, Skripten und Dashboards anpassen. Beim Wechsel von Szene zu Licht auch die Aktion auf light.turn_on umstellen und umgekehrt.\n\n{entities}"
+            }
+        },
+        "abort": {
+            "network_unavailable": "Mit dem Casambi-Netzwerk verbinden und die Optionen erneut öffnen.",
+            "selection_changed": "Die Konfiguration hat sich geändert. Die Optionen erneut öffnen."
+        }
+    },
+    "selector": {
+        "scene_flags": {
+            "options": {
+                "import": "Importieren",
+                "as_light": "Als Licht"
+            }
+        }
     }
 }

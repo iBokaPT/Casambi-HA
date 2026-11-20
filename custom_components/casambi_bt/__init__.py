@@ -20,9 +20,12 @@ from homeassistant.exceptions import (
     ConfigEntryError,
     ConfigEntryNotReady,
 )
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.httpx_client import get_async_client
 
 from .const import DOMAIN, PLATFORMS
+from .selection import ImportSelection
 
 _LOGGER: Final = logging.getLogger(__name__)
 
@@ -32,6 +35,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     api = CasambiApi(hass, entry, entry.data[CONF_ADDRESS], entry.data[CONF_PASSWORD])
     await api.connect()
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = api
+
+    if entry.options:
+        registry = er.async_get(hass)
+        for entity_id in api.selection.obsolete_entities(
+            hass, entry, api.casa.networkId
+        ):
+            registry.async_remove(entity_id)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
@@ -71,6 +81,8 @@ class CasambiApi:
 
         self.hass = hass
         self.conf_entry = conf_entry
+        self.selection = ImportSelection.from_entry(conf_entry)
+        self.connection_signal = f"{DOMAIN}_{conf_entry.entry_id}_connection"
         self.address = address
         self.password = password
         self.casa: Casambi = Casambi(get_async_client(hass), get_cache_dir(hass))
@@ -97,8 +109,9 @@ class CasambiApi:
             if not device:
                 raise NetworkNotFoundError  # noqa: TRY301
 
-            self.casa.registerDisconnectCallback(self._casa_disconnect)
-            self.casa.registerUnitChangedHandler(self._unit_changed_handler)
+            if self._cancel_bluetooth_callback is None:
+                self.casa.registerDisconnectCallback(self._casa_disconnect)
+                self.casa.registerUnitChangedHandler(self._unit_changed_handler)
 
             await self.casa.connect(device, self.password)
             self._first_disconnect = True
@@ -121,6 +134,7 @@ class CasambiApi:
         # Otherwise we get an immediate callback and attempt two connections at once.
         if not self._cancel_bluetooth_callback:
             self._register_bluetooth_callback()
+        async_dispatcher_send(self.hass, self.connection_signal)
 
     @property
     def available(self) -> bool:
@@ -130,25 +144,34 @@ class CasambiApi:
     def get_units(
         self, control_types: list[UnitControlType] | None = None
     ) -> Iterable[Unit]:
-        """Return all units in the network optionally filtered by control type."""
+        """Return imported units, optionally filtered by control type."""
 
+        units = (
+            u for u in self.casa.units if u.uuid not in self.selection.excluded_units
+        )
         if not control_types:
-            return self.casa.units
+            return units
 
         return filter(
             lambda u: any(uc.type in control_types for uc in u.unitType.controls),  # type: ignore[arg-type]
-            self.casa.units,
+            units,
         )
 
     def get_groups(self) -> Iterable[Group]:
-        """Return all groups in the network."""
+        """Return imported groups."""
 
-        return self.casa.groups
+        return (
+            g for g in self.casa.groups if self.selection.includes_group(str(g.groudId))
+        )
 
-    def get_scenes(self) -> Iterable[Scene]:
-        """Return all scenes in the network."""
+    def get_scenes(self, domain: str = "scene") -> Iterable[Scene]:
+        """Return scenes selected for the requested platform."""
 
-        return self.casa.scenes
+        return (
+            s
+            for s in self.casa.scenes
+            if self.selection.scene_domain(str(s.sceneId)) == domain
+        )
 
     async def disconnect(self) -> None:
         """Disconnects from the controller and disables automatic reconnect."""
@@ -169,6 +192,7 @@ class CasambiApi:
 
     @callback
     def _casa_disconnect(self) -> None:
+        async_dispatcher_send(self.hass, self.connection_signal)
         if self._first_disconnect:
             self._first_disconnect = False
             self.conf_entry.async_create_background_task(
