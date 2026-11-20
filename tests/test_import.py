@@ -14,10 +14,17 @@ from CasambiBt import (
 )
 import pytest
 
-from custom_components import casambi_bt
-from custom_components.casambi_bt import CasambiApi, config_flow, light, number, scene
-from custom_components.casambi_bt.const import DOMAIN
-from custom_components.casambi_bt.selection import ImportSelection
+from custom_components import casambi_bt_select
+from custom_components.casambi_bt_select import (
+    CasambiApi,
+    config_flow,
+    light,
+    number,
+    scene,
+)
+from custom_components.casambi_bt_select.const import DOMAIN
+from custom_components.casambi_bt_select.selection import ImportSelection
+from homeassistant import config_entries, loader
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
@@ -119,11 +126,11 @@ async def test_upgrade_options_reload_and_registry(tmp_path):
         hass.config_entries.async_get_entry.return_value = entry
         hass.config_entries.async_forward_entry_setups = AsyncMock()
         with (
-            patch.object(casambi_bt, "Casambi", return_value=network),
-            patch.object(casambi_bt, "get_async_client"),
+            patch.object(casambi_bt_select, "Casambi", return_value=network),
+            patch.object(casambi_bt_select, "get_async_client"),
             patch.object(CasambiApi, "connect", new_callable=AsyncMock),
         ):
-            assert await casambi_bt.async_setup_entry(hass, entry)
+            assert await casambi_bt_select.async_setup_entry(hass, entry)
         current = await setup_platforms(hass, entry)
         for domain, uid in current:
             registry.async_get_or_create(domain, DOMAIN, uid, config_entry=entry)
@@ -253,3 +260,41 @@ async def test_scene_light_commands_and_state():
             lamp._connection_changed()  # noqa: SLF001
             assert lamp.is_on is None
             assert lamp.brightness is None
+
+
+@pytest.mark.asyncio
+async def test_standalone_loader_and_config_flow(tmp_path):
+    """Load Select by its own domain and create a fresh entry through its form."""
+    hass = HomeAssistant(str(tmp_path))
+    loader.async_setup(hass)
+    integration = await loader.async_get_integration(hass, "casambi_bt_select")
+    assert integration.name == "Casambi Bluetooth Select"
+    assert integration.domain == DOMAIN
+    assert integration.is_built_in is False
+    assert (
+        casambi_bt_select.get_cache_dir(hass)
+        == tmp_path / ".storage" / integration.domain
+    )
+    flow_class = config_entries.HANDLERS[DOMAIN]
+    flow = flow_class()
+    flow.hass = hass
+    flow.handler = DOMAIN
+    flow.context = {"source": "user"}
+    hass.config_entries = config_entries.ConfigEntries(hass, {})
+    await hass.config_entries.async_initialize()
+    address = "AA:BB:CC:DD:EE:FF"
+    credentials = {"address": address, "password": "pw", "import_groups": True}
+    with (
+        patch.object(config_flow, "async_scanner_count", return_value=1),
+        patch.object(
+            config_flow,
+            "_validate_input",
+            new_callable=AsyncMock,
+            return_value={"title": "My network", "id": address},
+        ),
+    ):
+        form = await flow.async_step_user()
+        result = await flow.async_step_user(form["data_schema"](credentials))
+    assert result["type"] == "create_entry"
+    assert result["handler"] == DOMAIN
+    assert result["data"] == credentials

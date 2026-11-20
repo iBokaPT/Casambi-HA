@@ -1,4 +1,4 @@
-"""Config flow for Casambi Bluetooth integration."""
+"""Config flow for Casambi Bluetooth Select integration."""
 
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ async def _validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str
 
 
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
-    """Handle a config flow for Casambi Bluetooth."""
+    """Handle a config flow for Casambi Bluetooth Select."""
 
     discovery_info: BluetoothServiceInfoBleak | None = None
 
@@ -139,7 +139,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             discovery_info.advertisement,
         )
 
-        return self.async_show_form(step_id="user")
+        return await self.async_step_user()
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -209,7 +209,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             }
 
             try:
-                await _validate_input(self.hass, user_input)
+                await _validate_input(self.hass, data)
             except NetworkNotFoundError:
                 errors["base"] = "cannot_connect"
             except AuthenticationError:

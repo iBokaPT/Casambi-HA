@@ -1,1 +1,1 @@
-"""Tests for the Casambi Bluetooth integration."""
+"""Tests for the Casambi Bluetooth Select integration."""

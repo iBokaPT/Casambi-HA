@@ -1,4 +1,4 @@
-"""Constants for the Casambi Bluetooth integration."""
+"""Constants for the Casambi Bluetooth Select integration."""
 
 from typing import Final
 
@@ -6,7 +6,7 @@ from CasambiBt import UnitControlType
 
 from homeassistant.const import Platform
 
-DOMAIN: Final = "casambi_bt"
+DOMAIN: Final = "casambi_bt_select"
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.LIGHT, Platform.SCENE, Platform.NUMBER]
 

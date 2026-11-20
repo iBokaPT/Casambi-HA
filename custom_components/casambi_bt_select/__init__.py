@@ -1,4 +1,4 @@
-"""The Casambi Bluetooth integration."""
+"""The Casambi Bluetooth Select integration."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ _LOGGER: Final = logging.getLogger(__name__)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Set up Casambi Bluetooth from a config entry."""
+    """Set up Casambi Bluetooth Select from a config entry."""
     api = CasambiApi(hass, entry, entry.data[CONF_ADDRESS], entry.data[CONF_PASSWORD])
     await api.connect()
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = api
