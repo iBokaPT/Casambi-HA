@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -17,11 +17,11 @@ from .const import CONF_IMPORT_GROUPS, DOMAIN
 class ImportSelection:
     """Keep choices for missing objects and apply legacy defaults to new IDs."""
 
-    excluded_units: set[str]
-    group_exceptions: set[str]
-    excluded_scenes: set[str]
-    scene_lights: set[str]
-    import_groups: bool
+    excluded_units: set[str] = field(default_factory=set)
+    group_exceptions: set[str] = field(default_factory=set)
+    excluded_scenes: set[str] = field(default_factory=set)
+    scene_lights: set[str] = field(default_factory=set)
+    import_groups: bool = True
 
     @classmethod
     def from_entry(cls, entry: ConfigEntry) -> ImportSelection:

@@ -18,7 +18,6 @@
             "user": {
                 "data": {
                     "address": "Bluetooth MAC Adresse",
-                    "import_groups": "Gruppen importieren",
                     "password": "Passwort"
                 },
                 "title": "Casambi Netzwerk einrichten",
@@ -29,6 +28,14 @@
                     "password": "Passwort"
                 },
                 "title": "Bitte bestätige dein Netzwerk Passwort."
+            },
+            "select_objects": {
+                "title": "Objekte für den Import auswählen",
+                "description": "Leuchten und Gruppen für den Import auswählen. Bei jeder Szene erzeugt Importieren eine Entität. Als Licht ermöglicht zusätzlich das Dimmen. Netzwerkänderungen werden nach dem Neuladen der Integration angezeigt.",
+                "data": {
+                    "units": "Leuchten",
+                    "groups": "Gruppen"
+                }
             }
         }
     },

@@ -29,7 +29,7 @@ from homeassistant.helpers.selector import (
 )
 
 from . import CasambiApi, get_cache_dir
-from .const import CASA_LIGHT_CTRL_TYPES, CONF_IMPORT_GROUPS, DOMAIN
+from .const import CASA_LIGHT_CTRL_TYPES, DOMAIN
 from .selection import ImportSelection
 
 _LOGGER = logging.getLogger(__name__)
@@ -38,7 +38,6 @@ USER_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_ADDRESS): cv.string,
         vol.Required(CONF_PASSWORD): cv.string,
-        vol.Required(CONF_IMPORT_GROUPS, default=True): cv.boolean,
     }
 )
 
@@ -49,11 +48,86 @@ REAUTH_SCHEMA = vol.Schema(
 )
 
 
-async def _validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, str]:
-    """Validate the user input allows us to connect.
+class ImportForm:
+    """Snapshot of the objects displayed during setup or in options."""
 
-    Data has the keys from STEP_USER_DATA_SCHEMA with values provided by the user.
-    """
+    def __init__(self, casa: Casambi) -> None:
+        """Copy IDs and names while the network is connected."""
+        controls = {*CASA_LIGHT_CTRL_TYPES, UnitControlType.VERTICAL}
+        self.units = {
+            u.uuid: u.name
+            for u in casa.units
+            if any(c.type in controls for c in u.unitType.controls)
+        }
+        self.groups = {str(g.groudId): g.name for g in casa.groups}
+        self.scene_fields = {
+            f"{s.name} ({s.sceneId})": str(s.sceneId)
+            for s in sorted(casa.scenes, key=lambda s: (s.name.casefold(), s.sceneId))
+        }
+
+    def schema(self, selection: ImportSelection) -> vol.Schema:
+        """Build checkboxes using the current import preferences."""
+        schema = {}
+        for key, names, checked in (
+            ("units", self.units, set(self.units) - selection.excluded_units),
+            (
+                "groups",
+                self.groups,
+                {g for g in self.groups if selection.includes_group(g)},
+            ),
+        ):
+            if names:
+                schema[
+                    vol.Optional(key, description={"suggested_value": sorted(checked)})
+                ] = SelectSelector(
+                    SelectSelectorConfig(
+                        options=[
+                            {"value": uid, "label": f"{name} ({uid})"}
+                            for uid, name in names.items()
+                        ],
+                        multiple=True,
+                        mode=SelectSelectorMode.LIST,
+                        sort=True,
+                    )
+                )
+
+        for field, scene_id in self.scene_fields.items():
+            flags = []
+            if scene_id not in selection.excluded_scenes:
+                flags.append("import")
+            if scene_id in selection.scene_lights:
+                flags.append("as_light")
+            schema[vol.Optional(field, description={"suggested_value": flags})] = (
+                SelectSelector(
+                    SelectSelectorConfig(
+                        options=["import", "as_light"],
+                        translation_key="scene_flags",
+                        multiple=True,
+                        mode=SelectSelectorMode.LIST,
+                    )
+                )
+            )
+
+        return vol.Schema(schema)
+
+    def apply(self, selection: ImportSelection, user_input: dict[str, Any]) -> None:
+        """Update choices for just the objects shown to the user."""
+        selection.update(
+            set(self.units),
+            set(user_input.get("units", [])),
+            set(self.groups),
+            set(user_input.get("groups", [])),
+            {
+                scene_id: user_input.get(field, [])
+                for field, scene_id in self.scene_fields.items()
+            },
+        )
+
+
+async def _validate_input(
+    hass: HomeAssistant, data: dict[str, Any]
+) -> tuple[str, ImportForm]:
+    """Authenticate and snapshot the catalog before releasing the BLE connection."""
     client = get_async_client(hass)
     casa = Casambi(client, get_cache_dir(hass))
     bt_device = async_ble_device_from_address(
@@ -66,13 +140,10 @@ async def _validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str
     await casa.invalidateCache(bt_device.address)
     await casa.connect(bt_device, data[CONF_PASSWORD])
 
-    network_name = casa.networkName
-
-    # We need to disconnect again because otherwise setup will fail
-    await casa.disconnect()
-
-    # Return info that you want to store in the config entry.
-    return {"title": network_name, "id": data[CONF_ADDRESS]}
+    try:
+        return casa.networkName, ImportForm(casa)
+    finally:
+        await casa.disconnect()
 
 
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -90,25 +161,24 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Open the object selection for an existing Casambi network."""
         return CasambiOptionsFlow()
 
-    async def _async_create_casa_entry(
-        self, title: str, id: str, data: dict[str, Any]
+    async def async_step_select_objects(
+        self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        existing_entry = await self.async_set_unique_id(id)
-
-        if existing_entry:
-            changed = self.hass.config_entries.async_update_entry(
-                existing_entry, unique_id=id, title=title, data=data
+        """Create the config entry only after the user submits import choices."""
+        selection = ImportSelection()
+        if user_input is None:
+            return self.async_show_form(
+                step_id="select_objects",
+                data_schema=self.form.schema(selection),
+                last_step=True,
             )
-
-            if not changed:
-                return self.async_abort(reason="already_configured")
-
-            self.hass.async_create_task(
-                self.hass.config_entries.async_reload(existing_entry.entry_id)
-            )
-            return self.async_abort(reason="reauth_successful")
-
-        return self.async_create_entry(title=title, data=data)
+        self._abort_if_unique_id_configured()
+        self.form.apply(selection, user_input)
+        return self.async_create_entry(
+            title=self.network_name,
+            data=self.credentials,
+            options=selection.options({}),
+        )
 
     async def async_step_bluetooth_error(
         self, _user_input: dict[str, Any] | None = None
@@ -159,8 +229,12 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             user_input[CONF_ADDRESS] = format_mac(user_input[CONF_ADDRESS]).upper()
 
             if len(user_input[CONF_ADDRESS]) == 17:
+                await self.async_set_unique_id(user_input[CONF_ADDRESS])
+                self._abort_if_unique_id_configured()
                 try:
-                    info = await _validate_input(self.hass, user_input)
+                    self.network_name, self.form = await _validate_input(
+                        self.hass, user_input
+                    )
                 except NetworkNotFoundError:
                     errors["base"] = "cannot_connect"
                 except AuthenticationError:
@@ -169,9 +243,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     _LOGGER.exception("Unexpected exception")
                     errors["base"] = "unknown"
                 else:
-                    return await self._async_create_casa_entry(
-                        info["title"], info["id"], user_input
-                    )
+                    self.credentials = dict(user_input)
+                    return await self.async_step_select_objects()
             else:
                 errors["base"] = "invalid_address"
 
@@ -250,16 +323,7 @@ class CasambiOptionsFlow(config_entries.OptionsFlowWithReload):
         if user_input is not None:
             if api.casa.networkId != self.network_id or entry.options != self.original:
                 return self.async_abort(reason="selection_changed")
-            selection.update(
-                self.unit_ids,
-                set(user_input.get("units", [])),
-                self.group_ids,
-                set(user_input.get("groups", [])),
-                {
-                    scene_id: user_input.get(field, [])
-                    for field, scene_id in self.scene_fields.items()
-                },
-            )
+            self.form.apply(selection, user_input)
             if selection == ImportSelection.from_entry(entry):
                 return self.async_create_entry(title="", data=dict(entry.options))
             self.pending = selection
@@ -274,59 +338,10 @@ class CasambiOptionsFlow(config_entries.OptionsFlowWithReload):
 
         self.original = dict(entry.options)
         self.network_id = api.casa.networkId
-        controls = {*CASA_LIGHT_CTRL_TYPES, UnitControlType.VERTICAL}
-        units = {
-            u.uuid: u.name
-            for u in api.casa.units
-            if any(c.type in controls for c in u.unitType.controls)
-        }
-        groups = {str(g.groudId): g.name for g in api.casa.groups}
-        self.unit_ids = set(units)
-        self.group_ids = set(groups)
-        schema = {}
-        for key, names, checked in (
-            ("units", units, self.unit_ids - selection.excluded_units),
-            ("groups", groups, {g for g in groups if selection.includes_group(g)}),
-        ):
-            if names:
-                schema[
-                    vol.Optional(key, description={"suggested_value": sorted(checked)})
-                ] = SelectSelector(
-                    SelectSelectorConfig(
-                        options=[
-                            {"value": uid, "label": f"{name} ({uid})"}
-                            for uid, name in names.items()
-                        ],
-                        multiple=True,
-                        mode=SelectSelectorMode.LIST,
-                        sort=True,
-                    )
-                )
-
-        self.scene_fields = {}
-        for scene in sorted(
-            api.casa.scenes, key=lambda s: (s.name.casefold(), s.sceneId)
-        ):
-            scene_id = str(scene.sceneId)
-            field = f"{scene.name} ({scene_id})"
-            self.scene_fields[field] = scene_id
-            flags = []
-            if scene_id not in selection.excluded_scenes:
-                flags.append("import")
-            if scene_id in selection.scene_lights:
-                flags.append("as_light")
-            schema[vol.Optional(field, description={"suggested_value": flags})] = (
-                SelectSelector(
-                    SelectSelectorConfig(
-                        options=["import", "as_light"],
-                        translation_key="scene_flags",
-                        multiple=True,
-                        mode=SelectSelectorMode.LIST,
-                    )
-                )
-            )
-
-        return self.async_show_form(step_id="init", data_schema=vol.Schema(schema))
+        self.form = ImportForm(api.casa)
+        return self.async_show_form(
+            step_id="init", data_schema=self.form.schema(selection)
+        )
 
     async def async_step_confirm(
         self, user_input: dict[str, Any] | None = None

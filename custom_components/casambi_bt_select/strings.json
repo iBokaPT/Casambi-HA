@@ -5,14 +5,21 @@
         "title": "Configure your Casambi network",
         "data": {
           "address": "Address (Casambi NetworkID)",
-          "password": "[%key:common::config_flow::data::password%]",
-          "import_groups": "Import groups?"
+          "password": "[%key:common::config_flow::data::password%]"
         }
       },
       "reauth_confirm": {
         "description": "Please verify your network password.",
         "data": {
           "password": "[%key:common::config_flow::data::password%]"
+        }
+      },
+      "select_objects": {
+        "title": "Choose objects to import",
+        "description": "Select the luminaires and groups to import. For each scene, select Import to create an entity. Also select As light for brightness control. Changes to the Casambi network appear after reloading this integration.",
+        "data": {
+          "units": "Luminaires",
+          "groups": "Groups"
         }
       }
     },

@@ -18,10 +18,17 @@
             "user": {
                 "data": {
                     "address": "Adres (Casambi NetworkID)",
-                    "import_groups": "Importeer groupen?",
                     "password": "Wachtwoord"
                 },
                 "title": "Configureer uw Casambi netwerk"
+            },
+            "select_objects": {
+                "title": "Objecten kiezen voor import",
+                "description": "Selecteer de armaturen en groepen voor import. Selecteer bij een scène Importeren om een entiteit te maken. Kies ook Als lamp om de helderheid te regelen. Wijzigingen in het netwerk worden zichtbaar na het herladen van de integratie.",
+                "data": {
+                    "units": "Armaturen",
+                    "groups": "Groepen"
+                }
             }
         }
     },

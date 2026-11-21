@@ -263,7 +263,8 @@ async def test_scene_light_commands_and_state():
 
 
 @pytest.mark.asyncio
-async def test_standalone_loader_and_config_flow(tmp_path):
+@pytest.mark.parametrize("discovered", [False, True])
+async def test_standalone_loader_and_config_flow(tmp_path, discovered):
     """Load Select by its own domain and create a fresh entry through its form."""
     hass = HomeAssistant(str(tmp_path))
     loader.async_setup(hass)
@@ -283,18 +284,47 @@ async def test_standalone_loader_and_config_flow(tmp_path):
     hass.config_entries = config_entries.ConfigEntries(hass, {})
     await hass.config_entries.async_initialize()
     address = "AA:BB:CC:DD:EE:FF"
-    credentials = {"address": address, "password": "pw", "import_groups": True}
+    credentials = {"address": address, "password": "pw"}
+    network = catalog()
+    network.connect = AsyncMock()
+    network.disconnect = AsyncMock()
+    network.invalidateCache = AsyncMock()
+    device = SimpleNamespace(
+        address=address, name="Mock", source="test", connectable=True, advertisement={}
+    )
     with (
         patch.object(config_flow, "async_scanner_count", return_value=1),
-        patch.object(
-            config_flow,
-            "_validate_input",
-            new_callable=AsyncMock,
-            return_value={"title": "My network", "id": address},
-        ),
+        patch.object(config_flow, "async_ble_device_from_address", return_value=device),
+        patch.object(config_flow, "get_async_client"),
+        patch.object(config_flow, "Casambi", return_value=network),
     ):
-        form = await flow.async_step_user()
-        result = await flow.async_step_user(form["data_schema"](credentials))
+        form = (
+            await flow.async_step_bluetooth(device)
+            if discovered
+            else await flow.async_step_user()
+        )
+        assert set(form["data_schema"].schema) == {"address", "password"}
+        selection = await flow.async_step_user(form["data_schema"](credentials))
+    assert selection["type"] == "form"
+    assert selection["step_id"] == "select_objects"
+    assert hass.config_entries.async_entries(DOMAIN) == []
+    network.disconnect.assert_awaited_once()
+    schema = selection["data_schema"]
+    assert {str(key): key.description["suggested_value"] for key in schema.schema} == {
+        "units": ["my-uuid"],
+        "groups": ["1"],
+        "Evening (1)": ["import"],
+        "Evening (2)": ["import"],
+    }
+    result = await flow.async_step_select_objects(
+        schema({"Evening (1)": ["import", "as_light"]})
+    )
     assert result["type"] == "create_entry"
     assert result["handler"] == DOMAIN
     assert result["data"] == credentials
+    assert result["options"] == {
+        "excluded_units": ["my-uuid"],
+        "group_exceptions": ["1"],
+        "excluded_scenes": ["2"],
+        "scene_lights": ["1"],
+    }
