@@ -24,7 +24,7 @@
             },
             "select_objects": {
                 "title": "Objecten kiezen voor import",
-                "description": "Selecteer de armaturen en groepen voor import. Selecteer bij een scène Importeren om een entiteit te maken. Kies ook Als lamp om de helderheid te regelen. Wijzigingen in het netwerk worden zichtbaar na het herladen van de integratie.",
+                "description": "Bij een nieuwe verbinding zijn alle selectievakjes leeg. Selecteer de armaturen en groepen voor import. Selecteer bij een scène Importeren om een entiteit te maken. Kies ook Als lamp om de helderheid te regelen. Wijzigingen in het netwerk worden zichtbaar na het herladen van de integratie.",
                 "data": {
                     "units": "Armaturen",
                     "groups": "Groepen"
@@ -36,7 +36,7 @@
         "step": {
             "init": {
                 "title": "Objecten kiezen voor import",
-                "description": "Selecteer de armaturen en groepen voor import. Selecteer bij een scène Importeren om een entiteit te maken. Kies ook Als lamp om de helderheid te regelen. Wijzigingen in het netwerk worden zichtbaar na het herladen van de integratie.",
+                "description": "Bij een nieuwe verbinding zijn alle selectievakjes leeg. Selecteer de armaturen en groepen voor import. Selecteer bij een scène Importeren om een entiteit te maken. Kies ook Als lamp om de helderheid te regelen. Wijzigingen in het netwerk worden zichtbaar na het herladen van de integratie.",
                 "data": {
                     "units": "Armaturen",
                     "groups": "Groepen"

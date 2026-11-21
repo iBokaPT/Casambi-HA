@@ -34,12 +34,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Casambi Bluetooth Select from a config entry."""
     api = CasambiApi(hass, entry, entry.data[CONF_ADDRESS], entry.data[CONF_PASSWORD])
     await api.connect()
+    api.selection = ImportSelection.from_entry(hass, entry, api.casa.networkId)
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = api
 
     if entry.options:
         registry = er.async_get(hass)
         for entity_id in api.selection.obsolete_entities(
-            hass, entry, api.casa.networkId
+            hass,
+            entry,
+            api.casa.networkId,
+            keep_legacy_status="selected_units" not in entry.options,
         ):
             registry.async_remove(entity_id)
 
@@ -81,7 +85,7 @@ class CasambiApi:
 
         self.hass = hass
         self.conf_entry = conf_entry
-        self.selection = ImportSelection.from_entry(conf_entry)
+        self.selection = ImportSelection()
         self.connection_signal = f"{DOMAIN}_{conf_entry.entry_id}_connection"
         self.address = address
         self.password = password
@@ -146,9 +150,7 @@ class CasambiApi:
     ) -> Iterable[Unit]:
         """Return imported units, optionally filtered by control type."""
 
-        units = (
-            u for u in self.casa.units if u.uuid not in self.selection.excluded_units
-        )
+        units = (u for u in self.casa.units if u.uuid in self.selection.units)
         if not control_types:
             return units
 
@@ -160,9 +162,7 @@ class CasambiApi:
     def get_groups(self) -> Iterable[Group]:
         """Return imported groups."""
 
-        return (
-            g for g in self.casa.groups if self.selection.includes_group(str(g.groudId))
-        )
+        return (g for g in self.casa.groups if str(g.groudId) in self.selection.groups)
 
     def get_scenes(self, domain: str = "scene") -> Iterable[Scene]:
         """Return scenes selected for the requested platform."""

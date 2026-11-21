@@ -69,11 +69,11 @@ class ImportForm:
         """Build checkboxes using the current import preferences."""
         schema = {}
         for key, names, checked in (
-            ("units", self.units, set(self.units) - selection.excluded_units),
+            ("units", self.units, set(self.units) & selection.units),
             (
                 "groups",
                 self.groups,
-                {g for g in self.groups if selection.includes_group(g)},
+                set(self.groups) & selection.groups,
             ),
         ):
             if names:
@@ -93,7 +93,7 @@ class ImportForm:
 
         for field, scene_id in self.scene_fields.items():
             flags = []
-            if scene_id not in selection.excluded_scenes:
+            if scene_id in selection.scenes:
                 flags.append("import")
             if scene_id in selection.scene_lights:
                 flags.append("as_light")
@@ -319,12 +319,18 @@ class CasambiOptionsFlow(config_entries.OptionsFlowWithReload):
         if api is None or not api.available:
             return self.async_abort(reason="network_unavailable")
 
-        selection = ImportSelection.from_entry(entry)
+        # Older entries with no saved choices imported everything automatically.
+        # Start their first selection empty; removals still require confirmation.
+        selection = (
+            ImportSelection.from_entry(self.hass, entry, api.casa.networkId)
+            if entry.options
+            else ImportSelection()
+        )
         if user_input is not None:
             if api.casa.networkId != self.network_id or entry.options != self.original:
                 return self.async_abort(reason="selection_changed")
             self.form.apply(selection, user_input)
-            if selection == ImportSelection.from_entry(entry):
+            if "selected_units" in entry.options and selection == api.selection:
                 return self.async_create_entry(title="", data=dict(entry.options))
             self.pending = selection
             self.affected = selection.obsolete_entities(

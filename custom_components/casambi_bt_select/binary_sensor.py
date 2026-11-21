@@ -1,7 +1,5 @@
 """Binary Sensor implementation for Casambi."""
 
-import logging
-
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
     BinarySensorEntity,
@@ -9,14 +7,12 @@ from homeassistant.components.binary_sensor import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import DOMAIN, CasambiApi
 from .entities import CasambiNetworkEntity
-
-_LOGGER = logging.getLogger(__name__)
-
 
 NETWORK_SENSORS: tuple[BinarySensorEntityDescription, ...] = (
     BinarySensorEntityDescription(
@@ -39,20 +35,20 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up binary sensor."""
-    _LOGGER.debug("Setting up binary sensor entities. config_entry: %s", config_entry)
+    if "selected_units" in config_entry.options:
+        return
     api: CasambiApi = hass.data[DOMAIN][config_entry.entry_id]
-    binary_sensors = []
-
-    # create network sensors
+    registry = er.async_get(hass)
     for description in NETWORK_SENSORS:
-        _LOGGER.debug("Adding CasambiBinarySensorEntity for network...")
-        binary_sensors.append(CasambiBinarySensorEntity(api, description))
-
-    if binary_sensors:
-        _LOGGER.debug("Adding binary sensor entities...")
-        async_add_entities(binary_sensors)
-    else:
-        _LOGGER.debug("No binary sensor entities available.")
+        entity = CasambiBinarySensorEntity(api, description)
+        entity_id = registry.async_get_entity_id(
+            "binary_sensor", DOMAIN, entity.unique_id
+        )
+        if (
+            entity_id
+            and registry.async_get(entity_id).config_entry_id == config_entry.entry_id
+        ):
+            async_add_entities([entity])
 
 
 class CasambiBinarySensorEntity(BinarySensorEntity, CasambiNetworkEntity):

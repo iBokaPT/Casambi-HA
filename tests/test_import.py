@@ -17,6 +17,7 @@ import pytest
 from custom_components import casambi_bt_select
 from custom_components.casambi_bt_select import (
     CasambiApi,
+    binary_sensor,
     config_flow,
     light,
     number,
@@ -48,10 +49,10 @@ def make_entry(groups=True, options=None, entry_id=None):
 
 
 def test_defaults_and_catalog_changes():
-    """Preserve absent choices and give newly discovered objects upstream defaults."""
-    selection = ImportSelection.from_entry(make_entry(False))
-    assert not selection.includes_group("new")
-    assert selection.scene_domain("new") == "scene"
+    """Keep absent choices and leave newly discovered objects unchecked."""
+    selection = ImportSelection()
+    assert "new" not in selection.groups
+    assert selection.scene_domain("new") is None
     selection.update(
         {"a", "b"},
         {"b"},
@@ -62,12 +63,12 @@ def test_defaults_and_catalog_changes():
     selection.update({"b"}, {"b"}, {"1"}, set(), {"5": ["import"]})
     saved = selection.options({"other": 1})
     assert saved["other"] == 1
-    restored = ImportSelection.from_entry(make_entry(False, saved))
-    assert restored.includes_group("2")
+    restored = ImportSelection.from_options(saved)
+    assert restored.groups == {"2"}
     assert restored.scene_domain("3") is None
     assert restored.scene_domain("4") == "light"
     assert restored.scene_domain("5") == "scene"
-    assert restored.excluded_units == {"a"}
+    assert restored.units == {"b"}
 
 
 def catalog():
@@ -98,7 +99,7 @@ def catalog():
 async def setup_platforms(hass, entry):
     """Collect exactly the entities HA receives from the actual platforms."""
     entities = {}
-    for platform in (light, number, scene):
+    for platform in (binary_sensor, light, number, scene):
         added = []
         await platform.async_setup_entry(hass, entry, added.extend)
         for entity in added:
@@ -148,21 +149,47 @@ async def test_upgrade_options_reload_and_registry(tmp_path):
         result = await flow.async_step_init(schema({**defaults, **input_data}))
         return flow, result, defaults
 
-    initial = await load(entry)
-    assert set(initial) == {
+    # Simulate the registry left by 0.1.0 before installing the update.
+    existing = {
         ("light", "net-unit-my-uuid-light"),
         ("number", "net-unit-my-uuid-vertical"),
         ("light", "net-group-1"),
         ("number", "net-group-1"),
         ("scene", "net-scene-1"),
         ("scene", "net-scene-2"),
+        ("binary_sensor", "net-status"),
     }
+    for domain, uid in existing:
+        registry.async_get_or_create(domain, DOMAIN, uid, config_entry=entry)
+    assert set(await load(entry)) == existing
+    # A saved 0.1.1 selection uses exclusions. Recover its surviving registry
+    # IDs and explicit scene type without opting into later catalog additions.
+    legacy = make_entry(
+        False,
+        {
+            "excluded_units": ["my-uuid"],
+            "group_exceptions": ["1"],
+            "excluded_scenes": ["1"],
+            "scene_lights": ["2"],
+        },
+        entry.entry_id,
+    )
+    recovered = ImportSelection.from_entry(hass, legacy, network.networkId)
+    assert recovered.units == set()
+    assert recovered.groups == {"1"}
+    assert recovered.scenes == {"2"}
+    assert recovered.scene_domain("2") == "light"
+    assert recovered.scene_domain("3") is None
     original_id = registry.async_get_entity_id("scene", DOMAIN, "net-scene-2")
     registry.async_update_entity(original_id, new_entity_id="scene.custom_evening")
     changed_id = registry.async_get_entity_id("scene", DOMAIN, "net-scene-1")
-    # A no-op save also preserves the legacy entry's empty options.
-    _, unchanged, _ = await options(entry, {})
-    assert unchanged["data"] == {}
+    # With no saved decisions the review starts blank, but the old rows
+    # still work until the user submits the removal confirmation.
+    _, clear_warning, _ = await options(entry, {})
+    assert clear_warning["step_id"] == "confirm"
+    assert len(er.async_entries_for_config_entry(registry, entry.entry_id)) == len(
+        existing
+    )
 
     foreign_entry = make_entry()
     foreign = registry.async_get_or_create(
@@ -172,13 +199,13 @@ async def test_upgrade_options_reload_and_registry(tmp_path):
         "binary_sensor", DOMAIN, "net-status", config_entry=entry
     )
     flow, warning, defaults = await options(
-        entry, {"Evening (1)": ["import", "as_light"], "units": [], "groups": []}
+        entry, {"Evening (1)": ["import", "as_light"], "Evening (2)": ["import"]}
     )
     assert defaults == {
-        "units": ["my-uuid"],
-        "groups": ["1"],
-        "Evening (1)": ["import"],
-        "Evening (2)": ["import"],
+        "units": [],
+        "groups": [],
+        "Evening (1)": [],
+        "Evening (2)": [],
     }
     assert warning["step_id"] == "confirm"
     assert changed_id in warning["description_placeholders"]["entities"]
@@ -193,8 +220,8 @@ async def test_upgrade_options_reload_and_registry(tmp_path):
     assert set(await load(entry)) == expected
     assert set(await load(entry)) == expected
     assert registry.async_get(changed_id) is None
-    assert len(er.async_entries_for_config_entry(registry, entry.entry_id)) == 3
-    assert registry.async_get(status.entity_id) is status
+    assert len(er.async_entries_for_config_entry(registry, entry.entry_id)) == 2
+    assert registry.async_get(status.entity_id) is None
     assert registry.async_get(foreign.entity_id) is foreign
     assert registry.async_get("scene.custom_evening").unique_id == "net-scene-2"
 
@@ -213,7 +240,6 @@ async def test_upgrade_options_reload_and_registry(tmp_path):
     network.scenes.append(Scene(3, "New"))
     assert set(await load(entry)) == {
         ("scene", "net-scene-1"),
-        ("scene", "net-scene-3"),
     }
     network.scenes.append(Scene(2, "Renamed"))
     await load(entry)
@@ -221,6 +247,35 @@ async def test_upgrade_options_reload_and_registry(tmp_path):
         registry.async_get_entity_id("scene", DOMAIN, "net-scene-2")
         == "scene.custom_evening"
     )
+
+    # Applying an empty selection must also remove the legacy diagnostic entity
+    # and must not import anything on subsequent reloads.
+    flow, warning, _ = await options(entry, {"Evening (1)": [], "Renamed (2)": []})
+    assert warning["step_id"] == "confirm"
+    saved = await flow.async_step_confirm({})
+    entry = make_entry(options=saved["data"], entry_id=entry.entry_id)
+    assert await load(entry) == {}
+    assert await load(entry) == {}
+    assert not er.async_entries_for_config_entry(registry, entry.entry_id)
+
+    # Only a selected group (and its vertical control) appears, even when its
+    # member luminaire is unchecked. Newly discovered IDs stay unselected.
+    _, saved, _ = await options(entry, {"groups": ["1"]})
+    entry = make_entry(options=saved["data"], entry_id=entry.entry_id)
+    network.groups.append(Group(2, "New group", network.units))
+    assert set(await load(entry)) == {
+        ("light", "net-group-1"),
+        ("number", "net-group-1"),
+    }
+    _, saved, defaults = await options(entry, {"units": ["my-uuid"]})
+    assert defaults["groups"] == ["1"]
+    entry = make_entry(options=saved["data"], entry_id=entry.entry_id)
+    assert set(await load(entry)) == {
+        ("light", "net-unit-my-uuid-light"),
+        ("number", "net-unit-my-uuid-vertical"),
+        ("light", "net-group-1"),
+        ("number", "net-group-1"),
+    }
 
 
 @pytest.mark.asyncio
@@ -264,7 +319,10 @@ async def test_scene_light_commands_and_state():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("discovered", [False, True])
-async def test_standalone_loader_and_config_flow(tmp_path, discovered):
+@pytest.mark.parametrize(
+    "flags", [[], ["as_light"], ["import"], ["import", "as_light"]]
+)
+async def test_standalone_loader_and_config_flow(tmp_path, discovered, flags):
     """Load Select by its own domain and create a fresh entry through its form."""
     hass = HomeAssistant(str(tmp_path))
     loader.async_setup(hass)
@@ -311,20 +369,34 @@ async def test_standalone_loader_and_config_flow(tmp_path, discovered):
     network.disconnect.assert_awaited_once()
     schema = selection["data_schema"]
     assert {str(key): key.description["suggested_value"] for key in schema.schema} == {
-        "units": ["my-uuid"],
-        "groups": ["1"],
-        "Evening (1)": ["import"],
-        "Evening (2)": ["import"],
+        "units": [],
+        "groups": [],
+        "Evening (1)": [],
+        "Evening (2)": [],
     }
     result = await flow.async_step_select_objects(
-        schema({"Evening (1)": ["import", "as_light"]})
+        schema({"Evening (1)": flags} if flags else {})
     )
     assert result["type"] == "create_entry"
     assert result["handler"] == DOMAIN
     assert result["data"] == credentials
     assert result["options"] == {
-        "excluded_units": ["my-uuid"],
-        "group_exceptions": ["1"],
-        "excluded_scenes": ["2"],
-        "scene_lights": ["1"],
+        "selected_units": [],
+        "selected_groups": [],
+        "selected_scenes": ["1"] if "import" in flags else [],
+        "scene_lights": ["1"] if "as_light" in flags else [],
     }
+    entry = make_entry(options=result["options"])
+    with (
+        patch.object(casambi_bt_select, "Casambi", return_value=network),
+        patch.object(casambi_bt_select, "get_async_client"),
+    ):
+        api = CasambiApi(hass, entry, address, "pw")
+    api.selection = ImportSelection.from_entry(hass, entry, network.networkId)
+    hass.data[DOMAIN] = {entry.entry_id: api}
+    emitted = await setup_platforms(hass, entry)
+    if "import" in flags:
+        domain = "light" if "as_light" in flags else "scene"
+        assert set(emitted) == {(domain, "net-scene-1")}
+    else:
+        assert emitted == {}

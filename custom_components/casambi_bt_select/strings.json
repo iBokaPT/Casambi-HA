@@ -16,7 +16,7 @@
       },
       "select_objects": {
         "title": "Choose objects to import",
-        "description": "Select the luminaires and groups to import. For each scene, select Import to create an entity. Also select As light for brightness control. Changes to the Casambi network appear after reloading this integration.",
+        "description": "All boxes start unchecked for a new connection. Select the luminaires and groups to import. For each scene, select Import to create an entity. Also select As light for brightness control. Changes to the Casambi network appear after reloading this integration.",
         "data": {
           "units": "Luminaires",
           "groups": "Groups"
@@ -41,7 +41,7 @@
     "step": {
       "init": {
         "title": "Choose objects to import",
-        "description": "Select the luminaires and groups to import. For each scene, select Import to create an entity. Also select As light for brightness control. Changes to the Casambi network appear after reloading this integration.",
+        "description": "All boxes start unchecked for a new connection. Select the luminaires and groups to import. For each scene, select Import to create an entity. Also select As light for brightness control. Changes to the Casambi network appear after reloading this integration.",
         "data": {
           "units": "Luminaires",
           "groups": "Groups"

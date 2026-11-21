@@ -31,7 +31,7 @@
             },
             "select_objects": {
                 "title": "Objekte für den Import auswählen",
-                "description": "Leuchten und Gruppen für den Import auswählen. Bei jeder Szene erzeugt Importieren eine Entität. Als Licht ermöglicht zusätzlich das Dimmen. Netzwerkänderungen werden nach dem Neuladen der Integration angezeigt.",
+                "description": "Bei einer neuen Verbindung sind alle Kontrollkästchen leer. Leuchten und Gruppen für den Import auswählen. Bei jeder Szene erzeugt Importieren eine Entität. Als Licht ermöglicht zusätzlich das Dimmen. Netzwerkänderungen werden nach dem Neuladen der Integration angezeigt.",
                 "data": {
                     "units": "Leuchten",
                     "groups": "Gruppen"
@@ -43,7 +43,7 @@
         "step": {
             "init": {
                 "title": "Objekte für den Import auswählen",
-                "description": "Leuchten und Gruppen für den Import auswählen. Bei jeder Szene erzeugt Importieren eine Entität. Als Licht ermöglicht zusätzlich das Dimmen. Netzwerkänderungen werden nach dem Neuladen der Integration angezeigt.",
+                "description": "Bei einer neuen Verbindung sind alle Kontrollkästchen leer. Leuchten und Gruppen für den Import auswählen. Bei jeder Szene erzeugt Importieren eine Entität. Als Licht ermöglicht zusätzlich das Dimmen. Netzwerkänderungen werden nach dem Neuladen der Integration angezeigt.",
                 "data": {
                     "units": "Leuchten",
                     "groups": "Gruppen"
