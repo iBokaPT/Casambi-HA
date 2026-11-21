@@ -16,35 +16,76 @@
         },
         "step": {
             "user": {
+                "title": "Verbinden met je Casambi-netwerk",
+                "description": "Welkom! Voer de ID en het wachtwoord van je Casambi-netwerk in.\n\nOpen in de Casambi-app **Armaturen → Bewerken**, kies een armatuur in dit netwerk en open **Details**. Voer de **Netwerk-ID** in als `AA:BB:CC:DD:EE:FF`.\n\nKies vervolgens de armaturen, groepen en scènes voor Home Assistant.",
                 "data": {
-                    "address": "Adres (Casambi NetworkID)",
-                    "password": "Wachtwoord"
-                },
-                "title": "Configureer uw Casambi netwerk"
+                    "address": "Netwerk-ID",
+                    "password": "Netwerkwachtwoord"
+                }
             },
             "select_objects": {
                 "title": "Objecten kiezen voor import",
-                "description": "Bij een nieuwe verbinding zijn alle selectievakjes leeg. Selecteer de armaturen en groepen voor import. Selecteer bij een scène Importeren om een entiteit te maken. Kies ook Als lamp om de helderheid te regelen. Wijzigingen in het netwerk worden zichtbaar na het herladen van de integratie.",
-                "data": {
+                "description": "Open de onderdelen in een willekeurige volgorde. Bij een nieuwe verbinding is de selectie leeg. Kies ‘Selectie toepassen’ om je wijzigingen op te slaan.",
+                "menu_options": {
                     "units": "Armaturen",
+                    "groups": "Groepen",
+                    "scenes": "Scènes",
+                    "apply": "Selectie toepassen"
+                }
+            },
+            "units": {
+                "title": "Armaturen",
+                "submit": "Terug naar selectie",
+                "data": {
+                    "units": "Armaturen"
+                }
+            },
+            "groups": {
+                "title": "Groepen",
+                "submit": "Terug naar selectie",
+                "data": {
                     "groups": "Groepen"
                 }
+            },
+            "scenes": {
+                "title": "Scènes",
+                "submit": "Terug naar selectie"
             }
         }
     },
     "options": {
         "step": {
-            "init": {
-                "title": "Objecten kiezen voor import",
-                "description": "Bij een nieuwe verbinding zijn alle selectievakjes leeg. Selecteer de armaturen en groepen voor import. Selecteer bij een scène Importeren om een entiteit te maken. Kies ook Als lamp om de helderheid te regelen. Wijzigingen in het netwerk worden zichtbaar na het herladen van de integratie.",
-                "data": {
-                    "units": "Armaturen",
-                    "groups": "Groepen"
-                }
-            },
             "confirm": {
                 "title": "Betrokken entiteiten controleren",
                 "description": "Bij opslaan worden deze registervermeldingen met hun aangepaste namen en ID’s verwijderd. Pas verwijzingen in automatiseringen, scripts en dashboards aan. Wijzig bij omzetting van scène naar lamp ook de actie naar light.turn_on en omgekeerd.\n\n{entities}"
+            },
+            "select_objects": {
+                "title": "Objecten kiezen voor import",
+                "description": "Open de onderdelen in een willekeurige volgorde. Bij een nieuwe verbinding is de selectie leeg. Kies ‘Selectie toepassen’ om je wijzigingen op te slaan.",
+                "menu_options": {
+                    "units": "Armaturen",
+                    "groups": "Groepen",
+                    "scenes": "Scènes",
+                    "apply": "Selectie toepassen"
+                }
+            },
+            "units": {
+                "title": "Armaturen",
+                "submit": "Terug naar selectie",
+                "data": {
+                    "units": "Armaturen"
+                }
+            },
+            "groups": {
+                "title": "Groepen",
+                "submit": "Terug naar selectie",
+                "data": {
+                    "groups": "Groepen"
+                }
+            },
+            "scenes": {
+                "title": "Scènes",
+                "submit": "Terug naar selectie"
             }
         },
         "abort": {
@@ -53,10 +94,11 @@
         }
     },
     "selector": {
-        "scene_flags": {
+        "scene_mode": {
             "options": {
-                "import": "Importeren",
-                "as_light": "Als lamp"
+                "skip": "Niet importeren",
+                "scene": "Scène",
+                "light": "Dimbare lamp"
             }
         }
     }

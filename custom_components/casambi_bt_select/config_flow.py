@@ -28,7 +28,7 @@ from homeassistant.helpers.selector import (
     SelectSelectorMode,
 )
 
-from . import CasambiApi, get_cache_dir
+from . import CasambiApi, get_cache_dir, get_hidden_scenes
 from .const import CASA_LIGHT_CTRL_TYPES, DOMAIN
 from .selection import ImportSelection
 
@@ -51,7 +51,7 @@ REAUTH_SCHEMA = vol.Schema(
 class ImportForm:
     """Snapshot of the objects displayed during setup or in options."""
 
-    def __init__(self, casa: Casambi) -> None:
+    def __init__(self, casa: Casambi, hidden_scenes: set[str]) -> None:
         """Copy IDs and names while the network is connected."""
         controls = {*CASA_LIGHT_CTRL_TYPES, UnitControlType.VERTICAL}
         self.units = {
@@ -60,68 +60,96 @@ class ImportForm:
             if any(c.type in controls for c in u.unitType.controls)
         }
         self.groups = {str(g.groudId): g.name for g in casa.groups}
+        self.hidden_scenes = hidden_scenes
         self.scene_fields = {
             f"{s.name} ({s.sceneId})": str(s.sceneId)
             for s in sorted(casa.scenes, key=lambda s: (s.name.casefold(), s.sceneId))
+            if str(s.sceneId) not in hidden_scenes
         }
 
-    def schema(self, selection: ImportSelection) -> vol.Schema:
-        """Build checkboxes using the current import preferences."""
-        schema = {}
-        for key, names, checked in (
-            ("units", self.units, set(self.units) & selection.units),
-            (
-                "groups",
-                self.groups,
-                set(self.groups) & selection.groups,
-            ),
-        ):
-            if names:
-                schema[
-                    vol.Optional(key, description={"suggested_value": sorted(checked)})
-                ] = SelectSelector(
-                    SelectSelectorConfig(
-                        options=[
-                            {"value": uid, "label": f"{name} ({uid})"}
-                            for uid, name in names.items()
-                        ],
-                        multiple=True,
-                        mode=SelectSelectorMode.LIST,
-                        sort=True,
-                    )
-                )
 
-        for field, scene_id in self.scene_fields.items():
-            flags = []
-            if scene_id in selection.scenes:
-                flags.append("import")
-            if scene_id in selection.scene_lights:
-                flags.append("as_light")
-            schema[vol.Optional(field, description={"suggested_value": flags})] = (
-                SelectSelector(
-                    SelectSelectorConfig(
-                        options=["import", "as_light"],
-                        translation_key="scene_flags",
-                        multiple=True,
-                        mode=SelectSelectorMode.LIST,
-                    )
+class ImportSteps:
+    """Edit a private draft shared by the setup and options menus."""
+
+    form: ImportForm
+    pending: ImportSelection
+
+    async def async_step_select_objects(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Return to the menu without committing any changes."""
+        return self.async_show_menu(
+            step_id="select_objects",
+            menu_options=["units", "groups", "scenes", "apply"],
+        )
+
+    async def _checkbox_step(
+        self,
+        key: str,
+        names: dict[str, str],
+        selected: set[str],
+        user_input: dict[str, Any] | None,
+    ) -> FlowResult:
+        if user_input is not None:
+            selected.difference_update(names)
+            selected.update(set(user_input.get(key, [])) & names.keys())
+            return await self.async_step_select_objects()
+        schema = {}
+        if names:
+            schema[
+                vol.Optional(
+                    key,
+                    description={"suggested_value": sorted(selected & names.keys())},
+                )
+            ] = SelectSelector(
+                SelectSelectorConfig(
+                    options=[
+                        {"value": uid, "label": f"{name} ({uid})"}
+                        for uid, name in names.items()
+                    ],
+                    multiple=True,
+                    mode=SelectSelectorMode.LIST,
+                    sort=True,
                 )
             )
+        return self.async_show_form(step_id=key, data_schema=vol.Schema(schema))
 
-        return vol.Schema(schema)
-
-    def apply(self, selection: ImportSelection, user_input: dict[str, Any]) -> None:
-        """Update choices for just the objects shown to the user."""
-        selection.update(
-            set(self.units),
-            set(user_input.get("units", [])),
-            set(self.groups),
-            set(user_input.get("groups", [])),
-            {
-                scene_id: user_input.get(field, [])
-                for field, scene_id in self.scene_fields.items()
-            },
+    async def async_step_units(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Choose luminaires."""
+        return await self._checkbox_step(
+            "units", self.form.units, self.pending.units, user_input
         )
+
+    async def async_step_groups(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Choose groups independently of their member luminaires."""
+        return await self._checkbox_step(
+            "groups", self.form.groups, self.pending.groups, user_input
+        )
+
+    async def async_step_scenes(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Offer one mutually exclusive mode per visible scene."""
+        schema = {}
+        for field, uid in self.form.scene_fields.items():
+            if user_input is not None:
+                self.pending.set_scene_mode(uid, user_input[field])
+            else:
+                mode = self.pending.scene_domain(uid) or "skip"
+                schema[vol.Required(field, default=mode)] = SelectSelector(
+                    SelectSelectorConfig(
+                        options=["skip", "scene", "light"],
+                        translation_key="scene_mode",
+                        mode=SelectSelectorMode.DROPDOWN,
+                    )
+                )
+        if user_input is not None:
+            return await self.async_step_select_objects()
+        return self.async_show_form(step_id="scenes", data_schema=vol.Schema(schema))
 
 
 async def _validate_input(
@@ -141,12 +169,13 @@ async def _validate_input(
     await casa.connect(bt_device, data[CONF_PASSWORD])
 
     try:
-        return casa.networkName, ImportForm(casa)
+        hidden = await get_hidden_scenes(hass, bt_device.address, casa.networkId)
+        return casa.networkName, ImportForm(casa, hidden)
     finally:
         await casa.disconnect()
 
 
-class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
+class ConfigFlow(ImportSteps, config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Casambi Bluetooth Select."""
 
     discovery_info: BluetoothServiceInfoBleak | None = None
@@ -161,23 +190,15 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Open the object selection for an existing Casambi network."""
         return CasambiOptionsFlow()
 
-    async def async_step_select_objects(
+    async def async_step_apply(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        """Create the config entry only after the user submits import choices."""
-        selection = ImportSelection()
-        if user_input is None:
-            return self.async_show_form(
-                step_id="select_objects",
-                data_schema=self.form.schema(selection),
-                last_step=True,
-            )
+        """Create the entry only after the explicit Apply menu action."""
         self._abort_if_unique_id_configured()
-        self.form.apply(selection, user_input)
         return self.async_create_entry(
             title=self.network_name,
             data=self.credentials,
-            options=selection.options({}),
+            options=self.pending.options({}),
         )
 
     async def async_step_bluetooth_error(
@@ -244,6 +265,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     errors["base"] = "unknown"
                 else:
                     self.credentials = dict(user_input)
+                    self.pending = ImportSelection()
                     return await self.async_step_select_objects()
             else:
                 errors["base"] = "invalid_address"
@@ -307,7 +329,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
 
-class CasambiOptionsFlow(config_entries.OptionsFlowWithReload):
+class CasambiOptionsFlow(ImportSteps, config_entries.OptionsFlowWithReload):
     """Select objects from one snapshot of the connected network."""
 
     async def async_step_init(
@@ -321,32 +343,41 @@ class CasambiOptionsFlow(config_entries.OptionsFlowWithReload):
 
         # Older entries with no saved choices imported everything automatically.
         # Start their first selection empty; removals still require confirmation.
-        selection = (
+        self.pending = (
             ImportSelection.from_entry(self.hass, entry, api.casa.networkId)
             if entry.options
             else ImportSelection()
         )
-        if user_input is not None:
-            if api.casa.networkId != self.network_id or entry.options != self.original:
-                return self.async_abort(reason="selection_changed")
-            self.form.apply(selection, user_input)
-            if "selected_units" in entry.options and selection == api.selection:
-                return self.async_create_entry(title="", data=dict(entry.options))
-            self.pending = selection
-            self.affected = selection.obsolete_entities(
-                self.hass, entry, self.network_id
-            )
-            if self.affected:
-                return await self.async_step_confirm()
-            return self.async_create_entry(
-                title="", data=self.pending.options(self.original)
-            )
-
         self.original = dict(entry.options)
         self.network_id = api.casa.networkId
-        self.form = ImportForm(api.casa)
-        return self.async_show_form(
-            step_id="init", data_schema=self.form.schema(selection)
+        self.form = ImportForm(api.casa, api.hidden_scenes)
+        # Previously imported scenes that became hidden are included in the
+        # normal removal preview. Opening the menu never removes registry rows.
+        self.pending.scenes.difference_update(self.form.hidden_scenes)
+        self.pending.scene_lights.intersection_update(self.pending.scenes)
+        return await self.async_step_select_objects()
+
+    async def async_step_apply(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Preview removals, then commit the entire draft at once."""
+        entry = self.config_entry
+        api = self.hass.data.get(DOMAIN, {}).get(entry.entry_id)
+        if api is None or not api.available:
+            return self.async_abort(reason="network_unavailable")
+        if (
+            api.casa.networkId != self.network_id
+            or entry.options != self.original
+            or api.hidden_scenes != self.form.hidden_scenes
+        ):
+            return self.async_abort(reason="selection_changed")
+        self.affected = self.pending.obsolete_entities(
+            self.hass, entry, self.network_id
+        )
+        if self.affected:
+            return await self.async_step_confirm()
+        return self.async_create_entry(
+            title="", data=self.pending.options(self.original)
         )
 
     async def async_step_confirm(
@@ -361,6 +392,7 @@ class CasambiOptionsFlow(config_entries.OptionsFlowWithReload):
             if (
                 entry.options != self.original
                 or api.casa.networkId != self.network_id
+                or api.hidden_scenes != self.form.hidden_scenes
                 or self.pending.obsolete_entities(self.hass, entry, self.network_id)
                 != self.affected
             ):

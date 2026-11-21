@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Iterable
+import json
 import logging
 from pathlib import Path
 from typing import Final
@@ -71,6 +72,34 @@ def get_cache_dir(hass: HomeAssistant) -> Path:
     return conf_path / ".storage" / DOMAIN
 
 
+async def get_hidden_scenes(
+    hass: HomeAssistant, address: str, network_id: str
+) -> set[str]:
+    """Read scene visibility omitted by the pinned library's Scene model."""
+    # casambi-bt writes the raw network response under the normalized BLE address.
+    directory = address.replace(":", "").lower()
+    if not directory.isalnum() or not network_id or Path(network_id).name != network_id:
+        return set()
+    path = get_cache_dir(hass) / directory / f"{network_id}.json"
+
+    def read_hidden_ids() -> set[str]:
+        try:
+            with path.open("rb") as cache:
+                scenes = json.load(cache)["network"]["scenes"]
+            return {
+                str(scene["sceneID"])
+                for scene in scenes
+                if scene.get("hidden") in (True, 1)
+            }
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            _LOGGER.warning(
+                "Scene visibility is unavailable in the Casambi network cache"
+            )
+            return set()
+
+    return await hass.async_add_executor_job(read_hidden_ids)
+
+
 class CasambiApi:
     """Defines a Casambi API."""
 
@@ -86,6 +115,7 @@ class CasambiApi:
         self.hass = hass
         self.conf_entry = conf_entry
         self.selection = ImportSelection()
+        self.hidden_scenes: set[str] = set()
         self.connection_signal = f"{DOMAIN}_{conf_entry.entry_id}_connection"
         self.address = address
         self.password = password
@@ -118,6 +148,9 @@ class CasambiApi:
                 self.casa.registerUnitChangedHandler(self._unit_changed_handler)
 
             await self.casa.connect(device, self.password)
+            self.hidden_scenes = await get_hidden_scenes(
+                self.hass, device.address, self.casa.networkId
+            )
             self._first_disconnect = True
         except BluetoothError as err:
             raise ConfigEntryNotReady("Failed to use bluetooth") from err
@@ -170,7 +203,8 @@ class CasambiApi:
         return (
             s
             for s in self.casa.scenes
-            if self.selection.scene_domain(str(s.sceneId)) == domain
+            if str(s.sceneId) not in self.hidden_scenes
+            and self.selection.scene_domain(str(s.sceneId)) == domain
         )
 
     async def disconnect(self) -> None:

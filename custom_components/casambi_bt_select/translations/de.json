@@ -16,12 +16,12 @@
         },
         "step": {
             "user": {
+                "title": "Mit dem Casambi-Netzwerk verbinden",
+                "description": "Willkommen! Gib die ID und das Passwort deines Casambi-Netzwerks ein.\n\nÖffne in der Casambi-App **Leuchten → Bearbeiten**, wähle eine Leuchte in diesem Netzwerk und öffne **Details**. Gib die **Netzwerk-ID** im Format `AA:BB:CC:DD:EE:FF` ein.\n\nWähle im nächsten Schritt die Leuchten, Gruppen und Szenen für Home Assistant.",
                 "data": {
-                    "address": "Bluetooth MAC Adresse",
-                    "password": "Passwort"
-                },
-                "title": "Casambi Netzwerk einrichten",
-                "description": "Die Bluetooth MAC Adresse (Netzwerk ID) findest du in den Details deiner Lampen in der Casambi App."
+                    "address": "Netzwerk-ID",
+                    "password": "Netzwerkpasswort"
+                }
             },
             "reauth_confirm": {
                 "data": {
@@ -31,27 +31,67 @@
             },
             "select_objects": {
                 "title": "Objekte für den Import auswählen",
-                "description": "Bei einer neuen Verbindung sind alle Kontrollkästchen leer. Leuchten und Gruppen für den Import auswählen. Bei jeder Szene erzeugt Importieren eine Entität. Als Licht ermöglicht zusätzlich das Dimmen. Netzwerkänderungen werden nach dem Neuladen der Integration angezeigt.",
-                "data": {
+                "description": "Öffne die Bereiche in beliebiger Reihenfolge. Bei einer neuen Verbindung ist die Auswahl leer. Speichere die Änderungen mit „Auswahl übernehmen“.",
+                "menu_options": {
                     "units": "Leuchten",
+                    "groups": "Gruppen",
+                    "scenes": "Szenen",
+                    "apply": "Auswahl übernehmen"
+                }
+            },
+            "units": {
+                "title": "Leuchten",
+                "submit": "Zurück zur Auswahl",
+                "data": {
+                    "units": "Leuchten"
+                }
+            },
+            "groups": {
+                "title": "Gruppen",
+                "submit": "Zurück zur Auswahl",
+                "data": {
                     "groups": "Gruppen"
                 }
+            },
+            "scenes": {
+                "title": "Szenen",
+                "submit": "Zurück zur Auswahl"
             }
         }
     },
     "options": {
         "step": {
-            "init": {
-                "title": "Objekte für den Import auswählen",
-                "description": "Bei einer neuen Verbindung sind alle Kontrollkästchen leer. Leuchten und Gruppen für den Import auswählen. Bei jeder Szene erzeugt Importieren eine Entität. Als Licht ermöglicht zusätzlich das Dimmen. Netzwerkänderungen werden nach dem Neuladen der Integration angezeigt.",
-                "data": {
-                    "units": "Leuchten",
-                    "groups": "Gruppen"
-                }
-            },
             "confirm": {
                 "title": "Betroffene Entitäten prüfen",
                 "description": "Beim Speichern werden folgende Registereinträge mit ihren benutzerdefinierten Namen und IDs entfernt. Verweise in Automationen, Skripten und Dashboards anpassen. Beim Wechsel von Szene zu Licht auch die Aktion auf light.turn_on umstellen und umgekehrt.\n\n{entities}"
+            },
+            "select_objects": {
+                "title": "Objekte für den Import auswählen",
+                "description": "Öffne die Bereiche in beliebiger Reihenfolge. Bei einer neuen Verbindung ist die Auswahl leer. Speichere die Änderungen mit „Auswahl übernehmen“.",
+                "menu_options": {
+                    "units": "Leuchten",
+                    "groups": "Gruppen",
+                    "scenes": "Szenen",
+                    "apply": "Auswahl übernehmen"
+                }
+            },
+            "units": {
+                "title": "Leuchten",
+                "submit": "Zurück zur Auswahl",
+                "data": {
+                    "units": "Leuchten"
+                }
+            },
+            "groups": {
+                "title": "Gruppen",
+                "submit": "Zurück zur Auswahl",
+                "data": {
+                    "groups": "Gruppen"
+                }
+            },
+            "scenes": {
+                "title": "Szenen",
+                "submit": "Zurück zur Auswahl"
             }
         },
         "abort": {
@@ -60,10 +100,11 @@
         }
     },
     "selector": {
-        "scene_flags": {
+        "scene_mode": {
             "options": {
-                "import": "Importieren",
-                "as_light": "Als Licht"
+                "skip": "Nicht importieren",
+                "scene": "Szene",
+                "light": "Dimmbare Leuchte"
             }
         }
     }

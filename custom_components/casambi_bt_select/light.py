@@ -28,10 +28,12 @@ from homeassistant.components.light import (
     LightEntityFeature,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import STATE_ON
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import EntityDescription
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import CasambiApi
 from .const import CASA_LIGHT_CTRL_TYPES, DOMAIN
@@ -66,13 +68,12 @@ async def async_setup_entry(
     )
 
 
-class CasambiSceneLight(CasambiNetworkEntity, LightEntity):
+class CasambiSceneLight(CasambiNetworkEntity, LightEntity, RestoreEntity):
     """Control relative scene brightness using the scene address."""
 
     _attr_color_mode = ColorMode.BRIGHTNESS
     _attr_supported_color_modes = {ColorMode.BRIGHTNESS}
-    _attr_assumed_state = True
-    _attr_is_on = None
+    _attr_is_on = False
 
     def __init__(self, api: CasambiApi, scene: Scene) -> None:
         """Use the same Casambi identity as the standard scene."""
@@ -82,18 +83,17 @@ class CasambiSceneLight(CasambiNetworkEntity, LightEntity):
         )
 
     async def async_added_to_hass(self) -> None:
-        """Forget the last command across connection changes."""
+        """Restore the last HA command and update availability on reconnect."""
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        if last is not None and last.state == STATE_ON:
+            self._attr_is_on = True
+            self._attr_brightness = last.attributes.get(ATTR_BRIGHTNESS)
         self.async_on_remove(
             async_dispatcher_connect(
-                self.hass, self._api.connection_signal, self._connection_changed
+                self.hass, self._api.connection_signal, self.async_write_ha_state
             )
         )
-
-    @callback
-    def _connection_changed(self) -> None:
-        self._attr_is_on = None
-        self._attr_brightness = None
-        self.async_write_ha_state()
 
     async def _set_level(self, level: int) -> None:
         await self._api.casa.switchToScene(self._obj, level)

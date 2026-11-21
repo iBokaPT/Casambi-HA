@@ -1,5 +1,6 @@
 """Exercise import options, the entity registry and scene commands without BLE."""
 
+import json
 from types import MappingProxyType, SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -53,14 +54,12 @@ def test_defaults_and_catalog_changes():
     selection = ImportSelection()
     assert "new" not in selection.groups
     assert selection.scene_domain("new") is None
-    selection.update(
-        {"a", "b"},
-        {"b"},
-        {"1", "2"},
-        {"2"},
-        {"3": ["as_light"], "4": ["import", "as_light"]},
-    )
-    selection.update({"b"}, {"b"}, {"1"}, set(), {"5": ["import"]})
+    selection.groups.add("2")
+    selection.units.add("b")
+    selection.set_scene_mode("3", "light")
+    selection.set_scene_mode("3", "skip")
+    selection.set_scene_mode("4", "light")
+    selection.set_scene_mode("5", "scene")
     saved = selection.options({"other": 1})
     assert saved["other"] == 1
     restored = ImportSelection.from_options(saved)
@@ -142,11 +141,21 @@ async def test_upgrade_options_reload_and_registry(tmp_path):
         flow.hass = hass
         flow.handler = entry.entry_id
         first = await flow.async_step_init()
-        schema = first["data_schema"]
-        defaults = {
-            str(key): key.description["suggested_value"] for key in schema.schema
-        }
-        result = await flow.async_step_init(schema({**defaults, **input_data}))
+        assert first["menu_options"] == ["units", "groups", "scenes", "apply"]
+        defaults = {}
+        for key in ("scenes", "groups", "units"):
+            step = getattr(flow, f"async_step_{key}")
+            schema = (await step())["data_schema"]
+            if key == "scenes":
+                values = schema({})
+            else:
+                values = {
+                    str(k): k.description["suggested_value"] for k in schema.schema
+                }
+            defaults.update(values)
+            values.update({k: v for k, v in input_data.items() if k in schema.schema})
+            assert (await step(schema(values)))["type"] == "menu"
+        result = await flow.async_step_apply()
         return flow, result, defaults
 
     # Simulate the registry left by 0.1.0 before installing the update.
@@ -199,13 +208,13 @@ async def test_upgrade_options_reload_and_registry(tmp_path):
         "binary_sensor", DOMAIN, "net-status", config_entry=entry
     )
     flow, warning, defaults = await options(
-        entry, {"Evening (1)": ["import", "as_light"], "Evening (2)": ["import"]}
+        entry, {"Evening (1)": "light", "Evening (2)": "scene"}
     )
     assert defaults == {
         "units": [],
         "groups": [],
-        "Evening (1)": [],
-        "Evening (2)": [],
+        "Evening (1)": "skip",
+        "Evening (2)": "skip",
     }
     assert warning["step_id"] == "confirm"
     assert changed_id in warning["description_placeholders"]["entities"]
@@ -225,8 +234,8 @@ async def test_upgrade_options_reload_and_registry(tmp_path):
     assert registry.async_get(foreign.entity_id) is foreign
     assert registry.async_get("scene.custom_evening").unique_id == "net-scene-2"
 
-    flow, warning, defaults = await options(entry, {"Evening (1)": ["import"]})
-    assert defaults["Evening (1)"] == ["import", "as_light"]
+    flow, warning, defaults = await options(entry, {"Evening (1)": "scene"})
+    assert defaults["Evening (1)"] == "light"
     assert warning["step_id"] == "confirm"
     saved = await flow.async_step_confirm({})
     entry = make_entry(options=saved["data"], entry_id=entry.entry_id)
@@ -235,6 +244,18 @@ async def test_upgrade_options_reload_and_registry(tmp_path):
         ("scene", "net-scene-2"),
     }
     assert registry.async_get_entity_id("light", DOMAIN, "net-scene-1") is None
+
+    # Hiding an imported scene in Casambi omits it from the form, and
+    # dropping its existing registry row still needs an explicit confirmation.
+    api = hass.data[DOMAIN][entry.entry_id]
+    api.hidden_scenes = {"1"}
+    hidden_flow, warning, defaults = await options(entry, {})
+    assert "Evening (1)" not in defaults
+    hidden_id = registry.async_get_entity_id("scene", DOMAIN, "net-scene-1")
+    assert hidden_id in warning["description_placeholders"]["entities"]
+    assert registry.async_get(hidden_id) is not None
+    api.hidden_scenes = set()
+    assert (await hidden_flow.async_step_confirm({}))["reason"] == "selection_changed"
 
     network.scenes.pop()
     network.scenes.append(Scene(3, "New"))
@@ -250,7 +271,9 @@ async def test_upgrade_options_reload_and_registry(tmp_path):
 
     # Applying an empty selection must also remove the legacy diagnostic entity
     # and must not import anything on subsequent reloads.
-    flow, warning, _ = await options(entry, {"Evening (1)": [], "Renamed (2)": []})
+    flow, warning, _ = await options(
+        entry, {"Evening (1)": "skip", "Renamed (2)": "skip"}
+    )
     assert warning["step_id"] == "confirm"
     saved = await flow.async_step_confirm({})
     entry = make_entry(options=saved["data"], entry_id=entry.entry_id)
@@ -293,9 +316,9 @@ async def test_scene_light_commands_and_state():
         )
         lamp = light.CasambiSceneLight(SimpleNamespace(casa=casa), Scene(7, "Evening"))
         with patch.object(lamp, "async_write_ha_state"):
-            assert lamp.is_on is None
+            assert lamp.is_on is False
             assert lamp.brightness is None
-            assert lamp.assumed_state
+            assert not lamp.assumed_state
             await lamp.async_turn_on()
             assert lamp.is_on
             assert lamp.brightness == 255
@@ -312,17 +335,27 @@ async def test_scene_light_commands_and_state():
             assert [call.args[0] for call in client.send.await_args_list] == [
                 (0x0704, bytes([level])) for level in (255, 73, 0, 0)
             ]
-            lamp._connection_changed()  # noqa: SLF001
-            assert lamp.is_on is None
-            assert lamp.brightness is None
+            with (
+                patch.object(
+                    lamp,
+                    "async_get_last_state",
+                    new_callable=AsyncMock,
+                    return_value=SimpleNamespace(
+                        state="on", attributes={"brightness": 84}
+                    ),
+                ),
+                patch.object(light, "async_dispatcher_connect"),
+            ):
+                lamp._api.connection_signal = "test_connection"  # noqa: SLF001
+                await lamp.async_added_to_hass()
+            assert lamp.is_on and lamp.brightness == 84
+            assert len(client.send.await_args_list) == 4
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("discovered", [False, True])
-@pytest.mark.parametrize(
-    "flags", [[], ["as_light"], ["import"], ["import", "as_light"]]
-)
-async def test_standalone_loader_and_config_flow(tmp_path, discovered, flags):
+@pytest.mark.parametrize("mode", ["skip", "scene", "light"])
+async def test_standalone_loader_and_config_flow(tmp_path, discovered, mode):
     """Load Select by its own domain and create a fresh entry through its form."""
     hass = HomeAssistant(str(tmp_path))
     loader.async_setup(hass)
@@ -363,28 +396,25 @@ async def test_standalone_loader_and_config_flow(tmp_path, discovered, flags):
         )
         assert set(form["data_schema"].schema) == {"address", "password"}
         selection = await flow.async_step_user(form["data_schema"](credentials))
-    assert selection["type"] == "form"
-    assert selection["step_id"] == "select_objects"
+    assert selection["type"] == "menu"
+    assert selection["menu_options"] == ["units", "groups", "scenes", "apply"]
     assert hass.config_entries.async_entries(DOMAIN) == []
     network.disconnect.assert_awaited_once()
-    schema = selection["data_schema"]
-    assert {str(key): key.description["suggested_value"] for key in schema.schema} == {
-        "units": [],
-        "groups": [],
-        "Evening (1)": [],
-        "Evening (2)": [],
-    }
-    result = await flow.async_step_select_objects(
-        schema({"Evening (1)": flags} if flags else {})
-    )
+    schema = (await flow.async_step_scenes())["data_schema"]
+    assert schema({}) == {"Evening (1)": "skip", "Evening (2)": "skip"}
+    assert (await flow.async_step_scenes(schema({"Evening (1)": mode})))[
+        "type"
+    ] == "menu"
+    assert (await flow.async_step_scenes())["data_schema"]({})["Evening (1)"] == mode
+    result = await flow.async_step_apply()
     assert result["type"] == "create_entry"
     assert result["handler"] == DOMAIN
     assert result["data"] == credentials
     assert result["options"] == {
         "selected_units": [],
         "selected_groups": [],
-        "selected_scenes": ["1"] if "import" in flags else [],
-        "scene_lights": ["1"] if "as_light" in flags else [],
+        "selected_scenes": ["1"] if mode != "skip" else [],
+        "scene_lights": ["1"] if mode == "light" else [],
     }
     entry = make_entry(options=result["options"])
     with (
@@ -395,8 +425,86 @@ async def test_standalone_loader_and_config_flow(tmp_path, discovered, flags):
     api.selection = ImportSelection.from_entry(hass, entry, network.networkId)
     hass.data[DOMAIN] = {entry.entry_id: api}
     emitted = await setup_platforms(hass, entry)
-    if "import" in flags:
-        domain = "light" if "as_light" in flags else "scene"
+    if mode != "skip":
+        domain = "light" if mode == "light" else "scene"
         assert set(emitted) == {(domain, "net-scene-1")}
     else:
         assert emitted == {}
+
+
+@pytest.mark.asyncio
+async def test_visibility_from_library_cache(tmp_path):
+    """Use only explicit visibility from the matching network cache and scene ID."""
+    hass = HomeAssistant(str(tmp_path))
+    cache = casambi_bt_select.get_cache_dir(hass) / "aabbccddeeff"
+    cache.mkdir(parents=True)
+    path = cache / "net.json"
+    scenes = [
+        {"name": "red", "sceneID": 1, "hidden": False},
+        {"name": "red", "sceneID": 2, "hidden": True},
+        {"name": "Neon", "sceneID": 3},
+    ]
+    path.write_text(json.dumps({"network": {"scenes": scenes}}))
+    hidden = await casambi_bt_select.get_hidden_scenes(hass, "AA:BB:CC:DD:EE:FF", "net")
+    assert hidden == {"2"}
+    network = catalog()
+    network.scenes = [Scene(s["sceneID"], s["name"]) for s in scenes]
+    assert config_flow.ImportForm(network, hidden).scene_fields == {
+        "red (1)": "1",
+        "Neon (3)": "3",
+    }
+    with (
+        patch.object(casambi_bt_select, "Casambi", return_value=network),
+        patch.object(casambi_bt_select, "get_async_client"),
+    ):
+        api = CasambiApi(hass, make_entry(), "addr", "pw")
+    api.hidden_scenes = hidden
+    api.selection = ImportSelection(scenes={"1", "2", "3"}, scene_lights={"2", "3"})
+    assert [s.sceneId for s in api.get_scenes()] == [1]
+    assert [s.sceneId for s in api.get_scenes("light")] == [3]
+    path.write_text("{")
+    assert (
+        await casambi_bt_select.get_hidden_scenes(hass, "AA:BB:CC:DD:EE:FF", "net")
+        == set()
+    )
+
+
+@pytest.mark.asyncio
+async def test_menu_navigation_through_ha(tmp_path):
+    """Use HA's real menu dispatcher and cancel without creating any entities."""
+    hass = HomeAssistant(str(tmp_path))
+    loader.async_setup(hass)
+    hass.config_entries = config_entries.ConfigEntries(hass, {})
+    await hass.config_entries.async_initialize()
+    manager = hass.config_entries.flow
+    form = config_flow.ImportForm(catalog(), set())
+    with (
+        patch.object(
+            config_entries,
+            "_async_get_flow_handler",
+            return_value=config_flow.ConfigFlow,
+        ),
+        patch.object(config_flow, "async_scanner_count", return_value=1),
+        patch.object(config_flow, "_validate_input", return_value=("Demo", form)),
+    ):
+        first = await manager.async_init(DOMAIN, context={"source": "user"})
+        flow_id = first["flow_id"]
+
+        async def submit(data):
+            return await manager.async_configure(flow_id, data)
+
+        assert (await submit({"address": "AA:BB:CC:DD:EE:FF", "password": "pw"}))[
+            "type"
+        ] == "menu"
+        await submit({"next_step_id": "scenes"})
+        await submit({"Evening (1)": "light"})
+        await submit({"next_step_id": "groups"})
+        await submit({"groups": ["1"]})
+        scenes = await submit({"next_step_id": "scenes"})
+        assert scenes["data_schema"]({})["Evening (1)"] == "light"
+        await submit({"Evening (1)": "skip"})
+        groups = await submit({"next_step_id": "groups"})
+        field = next(iter(groups["data_schema"].schema))
+        assert field.description["suggested_value"] == ["1"]
+        manager.async_abort(flow_id)
+        assert hass.config_entries.async_entries(DOMAIN) == []

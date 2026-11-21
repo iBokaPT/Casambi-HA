@@ -97,24 +97,14 @@ class ImportSelection:
             return None
         return "light" if scene_id in self.scene_lights else "scene"
 
-    def update(
-        self,
-        units: set[str],
-        selected_units: set[str],
-        groups: set[str],
-        selected_groups: set[str],
-        scene_choices: Mapping[str, list[str]],
-    ) -> None:
-        """Replace choices only for the IDs displayed in this form."""
-        self.units = (self.units - units) | (selected_units & units)
-        self.groups = (self.groups - groups) | (selected_groups & groups)
-        self.scenes.difference_update(scene_choices)
-        self.scene_lights.difference_update(scene_choices)
-        for scene_id, flags in scene_choices.items():
-            if "import" in flags:
-                self.scenes.add(scene_id)
-            if "as_light" in flags:
-                self.scene_lights.add(scene_id)
+    def set_scene_mode(self, scene_id: str, mode: str) -> None:
+        """Keep the persisted light modes a subset of the selected scenes."""
+        self.scenes.discard(scene_id)
+        self.scene_lights.discard(scene_id)
+        if mode in {"scene", "light"}:
+            self.scenes.add(scene_id)
+        if mode == "light":
+            self.scene_lights.add(scene_id)
 
     def obsolete_entities(
         self,

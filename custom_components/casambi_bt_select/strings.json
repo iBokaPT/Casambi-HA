@@ -2,10 +2,11 @@
   "config": {
     "step": {
       "user": {
-        "title": "Configure your Casambi network",
+        "title": "Connect to your Casambi network",
+        "description": "Welcome! Enter your Casambi network ID and password.\n\nIn the Casambi app, open **Luminaires → Edit**, choose any luminaire on this network and open **Details**. Enter the **Network ID** in the format `AA:BB:CC:DD:EE:FF`.\n\nNext, choose which luminaires, groups and scenes to add to Home Assistant.",
         "data": {
-          "address": "Address (Casambi NetworkID)",
-          "password": "[%key:common::config_flow::data::password%]"
+          "address": "Network ID",
+          "password": "Network password"
         }
       },
       "reauth_confirm": {
@@ -16,11 +17,31 @@
       },
       "select_objects": {
         "title": "Choose objects to import",
-        "description": "All boxes start unchecked for a new connection. Select the luminaires and groups to import. For each scene, select Import to create an entity. Also select As light for brightness control. Changes to the Casambi network appear after reloading this integration.",
-        "data": {
+        "description": "Open the sections in any order. A new connection starts with nothing selected. Choose Apply selection to save your changes.",
+        "menu_options": {
           "units": "Luminaires",
+          "groups": "Groups",
+          "scenes": "Scenes",
+          "apply": "Apply selection"
+        }
+      },
+      "units": {
+        "title": "Luminaires",
+        "submit": "Return to selection",
+        "data": {
+          "units": "Luminaires"
+        }
+      },
+      "groups": {
+        "title": "Groups",
+        "submit": "Return to selection",
+        "data": {
           "groups": "Groups"
         }
+      },
+      "scenes": {
+        "title": "Scenes",
+        "submit": "Return to selection"
       }
     },
     "error": {
@@ -39,17 +60,37 @@
   },
   "options": {
     "step": {
-      "init": {
-        "title": "Choose objects to import",
-        "description": "All boxes start unchecked for a new connection. Select the luminaires and groups to import. For each scene, select Import to create an entity. Also select As light for brightness control. Changes to the Casambi network appear after reloading this integration.",
-        "data": {
-          "units": "Luminaires",
-          "groups": "Groups"
-        }
-      },
       "confirm": {
         "title": "Review affected entities",
         "description": "Saving removes the following registry entries, including custom names and IDs. Update automations, scripts and dashboards that reference them. When changing a scene to a light, also update the action to light.turn_on (and vice versa).\n\n{entities}"
+      },
+      "select_objects": {
+        "title": "Choose objects to import",
+        "description": "Open the sections in any order. A new connection starts with nothing selected. Choose Apply selection to save your changes.",
+        "menu_options": {
+          "units": "Luminaires",
+          "groups": "Groups",
+          "scenes": "Scenes",
+          "apply": "Apply selection"
+        }
+      },
+      "units": {
+        "title": "Luminaires",
+        "submit": "Return to selection",
+        "data": {
+          "units": "Luminaires"
+        }
+      },
+      "groups": {
+        "title": "Groups",
+        "submit": "Return to selection",
+        "data": {
+          "groups": "Groups"
+        }
+      },
+      "scenes": {
+        "title": "Scenes",
+        "submit": "Return to selection"
       }
     },
     "abort": {
@@ -58,10 +99,11 @@
     }
   },
   "selector": {
-    "scene_flags": {
+    "scene_mode": {
       "options": {
-        "import": "Import",
-        "as_light": "As light"
+        "skip": "Do not import",
+        "scene": "Scene",
+        "light": "Dimmable light"
       }
     }
   }
