@@ -1,9 +1,11 @@
 """Exercise import options, the entity registry and scene commands without BLE."""
 
+from io import BytesIO
 import json
 from types import MappingProxyType, SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
+from aiohttp.test_utils import make_mocked_request
 from CasambiBt import (
     Casambi,
     Group,
@@ -13,6 +15,7 @@ from CasambiBt import (
     UnitControlType,
     UnitType,
 )
+from PIL import Image
 import pytest
 
 from custom_components import casambi_bt_select
@@ -27,9 +30,12 @@ from custom_components.casambi_bt_select import (
 from custom_components.casambi_bt_select.const import DOMAIN
 from custom_components.casambi_bt_select.selection import ImportSelection
 from homeassistant import config_entries, loader
+from homeassistant.components.brands import BrandsIntegrationView
+from homeassistant.components.http import KEY_AUTHENTICATED
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers.translation import async_get_translations
 
 
 def make_entry(groups=True, options=None, entry_id=None):
@@ -112,6 +118,7 @@ async def setup_platforms(hass, entry):
 async def test_upgrade_options_reload_and_registry(tmp_path):
     """Round-trip both domains and preserve an unchanged custom entity ID."""
     hass = HomeAssistant(str(tmp_path))
+    loader.async_setup(hass)
     network = catalog()
     entry = make_entry()
     hass.config_entries = Mock()
@@ -141,7 +148,7 @@ async def test_upgrade_options_reload_and_registry(tmp_path):
         flow.hass = hass
         flow.handler = entry.entry_id
         first = await flow.async_step_init()
-        assert first["menu_options"] == ["units", "groups", "scenes", "apply"]
+        assert list(first["menu_options"]) == ["units", "groups", "scenes", "apply"]
         defaults = {}
         for key in ("scenes", "groups", "units"):
             step = getattr(flow, f"async_step_{key}")
@@ -397,7 +404,7 @@ async def test_standalone_loader_and_config_flow(tmp_path, discovered, mode):
         assert set(form["data_schema"].schema) == {"address", "password"}
         selection = await flow.async_step_user(form["data_schema"](credentials))
     assert selection["type"] == "menu"
-    assert selection["menu_options"] == ["units", "groups", "scenes", "apply"]
+    assert list(selection["menu_options"]) == ["units", "groups", "scenes", "apply"]
     assert hass.config_entries.async_entries(DOMAIN) == []
     network.disconnect.assert_awaited_once()
     schema = (await flow.async_step_scenes())["data_schema"]
@@ -508,3 +515,60 @@ async def test_menu_navigation_through_ha(tmp_path):
         assert field.description["suggested_value"] == ["1"]
         manager.async_abort(flow_id)
         assert hass.config_entries.async_entries(DOMAIN) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        ("en", ["Luminaires", "Groups", "Scenes", "Apply selection"]),
+        ("ru", ["Светильники", "Группы", "Сцены", "Применить выбор"]),
+    ],
+)
+async def test_settings_resources(tmp_path, language, expected):
+    """Check client-facing menu values and descriptions loaded by HA."""
+    hass = HomeAssistant(str(tmp_path))
+    loader.async_setup(hass)
+    hass.config.language = language
+    entry = make_entry(options={"selected_units": []})
+    hass.config_entries = Mock()
+    hass.config_entries.async_get_known_entry.return_value = entry
+    hass.config_entries.async_get_entry.return_value = entry
+    hass.data[DOMAIN] = {
+        entry.entry_id: SimpleNamespace(
+            available=True, casa=catalog(), hidden_scenes=set()
+        )
+    }
+    flow = config_flow.ConfigFlow.async_get_options_flow(entry)
+    flow.hass = hass
+    flow.handler = entry.entry_id
+    menu = await flow.async_step_init()
+    assert list(menu["menu_options"].values()) == expected
+    for category in ("config", "options"):
+        resources = await async_get_translations(hass, language, category, {DOMAIN})
+        for step in ("select_objects", "units", "groups", "scenes"):
+            assert resources[
+                f"component.{DOMAIN}.{category}.step.{step}.description"
+            ].strip()
+
+
+@pytest.mark.asyncio
+async def test_brand_icon_for_both_themes(tmp_path):
+    """Resolve local icon, logo and high-density requests through HA brands."""
+    hass = HomeAssistant(str(tmp_path))
+    loader.async_setup(hass)
+    hass.data["brands"] = []
+    view = BrandsIntegrationView(hass)
+    request = make_mocked_request("GET", "/")
+    request[KEY_AUTHENTICATED] = True
+    for name, size in (
+        ("icon.png", 256),
+        ("dark_icon.png", 256),
+        ("logo.png", 256),
+        ("dark_icon@2x.png", 512),
+    ):
+        response = await view.get(request, DOMAIN, name)
+        assert response is not None and response.content_type == "image/png"
+        with Image.open(BytesIO(response.body)) as icon:
+            assert icon.size == (size, size)
+            icon.verify()

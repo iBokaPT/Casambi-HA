@@ -31,7 +31,7 @@
             },
             "select_objects": {
                 "title": "Objekte für den Import auswählen",
-                "description": "Öffne die Bereiche in beliebiger Reihenfolge. Bei einer neuen Verbindung ist die Auswahl leer. Speichere die Änderungen mit „Auswahl übernehmen“.",
+                "description": "Öffne die Bereiche in beliebiger Reihenfolge und wähle anschließend „Auswahl übernehmen“.",
                 "menu_options": {
                     "units": "Leuchten",
                     "groups": "Gruppen",
@@ -44,18 +44,21 @@
                 "submit": "Zurück zur Auswahl",
                 "data": {
                     "units": "Leuchten"
-                }
+                },
+                "description": "Wähle die Leuchten, für die Home Assistant Entitäten erstellen soll. Je nach Modell kannst du Leuchten ein- und ausschalten, dimmen, die Farbtemperatur einstellen oder RGB- und RGBW-Farben steuern. Für einen vertikalen Kanal gibt es einen eigenen Regler."
             },
             "groups": {
                 "title": "Gruppen",
                 "submit": "Zurück zur Auswahl",
                 "data": {
                     "groups": "Gruppen"
-                }
+                },
+                "description": "Wähle die Gruppen, die du in Home Assistant steuern möchtest. Um eine Leuchte in der Gruppe einzeln zu steuern, wähle sie auch unter „Leuchten“. Du kannst auch nur die Gruppe oder nur einzelne Leuchten auswählen."
             },
             "scenes": {
                 "title": "Szenen",
-                "submit": "Zurück zur Auswahl"
+                "submit": "Zurück zur Auswahl",
+                "description": "Wähle für jede Szene einen Modus. **Nicht importieren** überspringt die Szene (Standard). **Szene** erstellt eine Entität zum Aktivieren der Szene. **Dimmbare Leuchte** erstellt einen Schalter und einen Helligkeitsregler für die gesamte Szene."
             }
         }
     },
@@ -67,7 +70,7 @@
             },
             "select_objects": {
                 "title": "Objekte für den Import auswählen",
-                "description": "Öffne die Bereiche in beliebiger Reihenfolge. Bei einer neuen Verbindung ist die Auswahl leer. Speichere die Änderungen mit „Auswahl übernehmen“.",
+                "description": "Öffne die Bereiche in beliebiger Reihenfolge und wähle anschließend „Auswahl übernehmen“.",
                 "menu_options": {
                     "units": "Leuchten",
                     "groups": "Gruppen",
@@ -80,18 +83,21 @@
                 "submit": "Zurück zur Auswahl",
                 "data": {
                     "units": "Leuchten"
-                }
+                },
+                "description": "Wähle die Leuchten, für die Home Assistant Entitäten erstellen soll. Je nach Modell kannst du Leuchten ein- und ausschalten, dimmen, die Farbtemperatur einstellen oder RGB- und RGBW-Farben steuern. Für einen vertikalen Kanal gibt es einen eigenen Regler."
             },
             "groups": {
                 "title": "Gruppen",
                 "submit": "Zurück zur Auswahl",
                 "data": {
                     "groups": "Gruppen"
-                }
+                },
+                "description": "Wähle die Gruppen, die du in Home Assistant steuern möchtest. Um eine Leuchte in der Gruppe einzeln zu steuern, wähle sie auch unter „Leuchten“. Du kannst auch nur die Gruppe oder nur einzelne Leuchten auswählen."
             },
             "scenes": {
                 "title": "Szenen",
-                "submit": "Zurück zur Auswahl"
+                "submit": "Zurück zur Auswahl",
+                "description": "Wähle für jede Szene einen Modus. **Nicht importieren** überspringt die Szene (Standard). **Szene** erstellt eine Entität zum Aktivieren der Szene. **Dimmbare Leuchte** erstellt einen Schalter und einen Helligkeitsregler für die gesamte Szene."
             }
         },
         "abort": {

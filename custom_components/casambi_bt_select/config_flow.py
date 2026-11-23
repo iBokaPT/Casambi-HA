@@ -27,6 +27,7 @@ from homeassistant.helpers.selector import (
     SelectSelectorConfig,
     SelectSelectorMode,
 )
+from homeassistant.helpers.translation import async_get_translations
 
 from . import CasambiApi, get_cache_dir, get_hidden_scenes
 from .const import CASA_LIGHT_CTRL_TYPES, DOMAIN
@@ -78,9 +79,23 @@ class ImportSteps:
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
         """Return to the menu without committing any changes."""
+        # Sending label values keeps the four choices readable even when an
+        # open browser still has translations from before the menu existed.
+        labels = await async_get_translations(
+            self.hass, self.hass.config.language, "config", {DOMAIN}
+        )
+        prefix = f"component.{DOMAIN}.config.step.select_objects.menu_options."
+        fallback = {
+            "units": "Luminaires",
+            "groups": "Groups",
+            "scenes": "Scenes",
+            "apply": "Apply selection",
+        }
         return self.async_show_menu(
             step_id="select_objects",
-            menu_options=["units", "groups", "scenes", "apply"],
+            menu_options={
+                key: labels.get(prefix + key) or name for key, name in fallback.items()
+            },
         )
 
     async def _checkbox_step(

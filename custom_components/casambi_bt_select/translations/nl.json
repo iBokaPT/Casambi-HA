@@ -25,7 +25,7 @@
             },
             "select_objects": {
                 "title": "Objecten kiezen voor import",
-                "description": "Open de onderdelen in een willekeurige volgorde. Bij een nieuwe verbinding is de selectie leeg. Kies ‘Selectie toepassen’ om je wijzigingen op te slaan.",
+                "description": "Open de onderdelen in een willekeurige volgorde en kies daarna ‘Selectie toepassen’.",
                 "menu_options": {
                     "units": "Armaturen",
                     "groups": "Groepen",
@@ -38,18 +38,21 @@
                 "submit": "Terug naar selectie",
                 "data": {
                     "units": "Armaturen"
-                }
+                },
+                "description": "Kies de armaturen waarvoor Home Assistant entiteiten aanmaakt. Afhankelijk van het model kun je ze aan- en uitzetten, dimmen, de kleurtemperatuur instellen of RGB- en RGBW-kleuren regelen. Armaturen met een verticaal kanaal krijgen hiervoor een aparte regelaar."
             },
             "groups": {
                 "title": "Groepen",
                 "submit": "Terug naar selectie",
                 "data": {
                     "groups": "Groepen"
-                }
+                },
+                "description": "Kies de groepen die je vanuit Home Assistant wilt bedienen. Wil je een armatuur in een groep ook afzonderlijk bedienen, selecteer het dan ook bij ‘Armaturen’. Je kunt ook alleen de groep of alleen individuele armaturen kiezen."
             },
             "scenes": {
                 "title": "Scènes",
-                "submit": "Terug naar selectie"
+                "submit": "Terug naar selectie",
+                "description": "Kies een modus voor elke scène. **Niet importeren** slaat de scène over (standaard). **Scène** maakt een entiteit waarmee je de scène activeert. **Dimbare lamp** voegt een schakelaar en een helderheidsregelaar voor de hele scène toe."
             }
         }
     },
@@ -61,7 +64,7 @@
             },
             "select_objects": {
                 "title": "Objecten kiezen voor import",
-                "description": "Open de onderdelen in een willekeurige volgorde. Bij een nieuwe verbinding is de selectie leeg. Kies ‘Selectie toepassen’ om je wijzigingen op te slaan.",
+                "description": "Open de onderdelen in een willekeurige volgorde en kies daarna ‘Selectie toepassen’.",
                 "menu_options": {
                     "units": "Armaturen",
                     "groups": "Groepen",
@@ -74,18 +77,21 @@
                 "submit": "Terug naar selectie",
                 "data": {
                     "units": "Armaturen"
-                }
+                },
+                "description": "Kies de armaturen waarvoor Home Assistant entiteiten aanmaakt. Afhankelijk van het model kun je ze aan- en uitzetten, dimmen, de kleurtemperatuur instellen of RGB- en RGBW-kleuren regelen. Armaturen met een verticaal kanaal krijgen hiervoor een aparte regelaar."
             },
             "groups": {
                 "title": "Groepen",
                 "submit": "Terug naar selectie",
                 "data": {
                     "groups": "Groepen"
-                }
+                },
+                "description": "Kies de groepen die je vanuit Home Assistant wilt bedienen. Wil je een armatuur in een groep ook afzonderlijk bedienen, selecteer het dan ook bij ‘Armaturen’. Je kunt ook alleen de groep of alleen individuele armaturen kiezen."
             },
             "scenes": {
                 "title": "Scènes",
-                "submit": "Terug naar selectie"
+                "submit": "Terug naar selectie",
+                "description": "Kies een modus voor elke scène. **Niet importeren** slaat de scène over (standaard). **Scène** maakt een entiteit waarmee je de scène activeert. **Dimbare lamp** voegt een schakelaar en een helderheidsregelaar voor de hele scène toe."
             }
         },
         "abort": {

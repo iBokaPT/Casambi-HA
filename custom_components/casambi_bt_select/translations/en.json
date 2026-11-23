@@ -31,7 +31,7 @@
             },
             "select_objects": {
                 "title": "Choose objects to import",
-                "description": "Open the sections in any order. A new connection starts with nothing selected. Choose Apply selection to save your changes.",
+                "description": "Open the sections in any order, then choose Apply selection.",
                 "menu_options": {
                     "units": "Luminaires",
                     "groups": "Groups",
@@ -44,18 +44,21 @@
                 "submit": "Return to selection",
                 "data": {
                     "units": "Luminaires"
-                }
+                },
+                "description": "Select the luminaires to add as entities in Home Assistant. Depending on the model, you can switch the light on or off, dim it, adjust its color temperature, or control RGB or RGBW color. Luminaires with a vertical channel also get a separate control for that channel."
             },
             "groups": {
                 "title": "Groups",
                 "submit": "Return to selection",
                 "data": {
                     "groups": "Groups"
-                }
+                },
+                "description": "Select the groups you want to control from Home Assistant. To control a member individually, also select it under Luminaires. You can select just the group or just individual luminaires."
             },
             "scenes": {
                 "title": "Scenes",
-                "submit": "Return to selection"
+                "submit": "Return to selection",
+                "description": "Choose a mode for each scene. **Do not import** skips the scene (default). **Scene** creates an entity you can activate. **Dimmable light** adds an on/off switch and a brightness control for the whole scene."
             }
         }
     },
@@ -67,7 +70,7 @@
             },
             "select_objects": {
                 "title": "Choose objects to import",
-                "description": "Open the sections in any order. A new connection starts with nothing selected. Choose Apply selection to save your changes.",
+                "description": "Open the sections in any order, then choose Apply selection.",
                 "menu_options": {
                     "units": "Luminaires",
                     "groups": "Groups",
@@ -80,18 +83,21 @@
                 "submit": "Return to selection",
                 "data": {
                     "units": "Luminaires"
-                }
+                },
+                "description": "Select the luminaires to add as entities in Home Assistant. Depending on the model, you can switch the light on or off, dim it, adjust its color temperature, or control RGB or RGBW color. Luminaires with a vertical channel also get a separate control for that channel."
             },
             "groups": {
                 "title": "Groups",
                 "submit": "Return to selection",
                 "data": {
                     "groups": "Groups"
-                }
+                },
+                "description": "Select the groups you want to control from Home Assistant. To control a member individually, also select it under Luminaires. You can select just the group or just individual luminaires."
             },
             "scenes": {
                 "title": "Scenes",
-                "submit": "Return to selection"
+                "submit": "Return to selection",
+                "description": "Choose a mode for each scene. **Do not import** skips the scene (default). **Scene** creates an entity you can activate. **Dimmable light** adds an on/off switch and a brightness control for the whole scene."
             }
         },
         "abort": {
