@@ -13,6 +13,7 @@ from CasambiBt import (
     Unit,
     UnitControl,
     UnitControlType,
+    UnitState,
     UnitType,
 )
 from PIL import Image
@@ -30,11 +31,13 @@ from custom_components.casambi_bt_select import (
 from custom_components.casambi_bt_select.const import DOMAIN
 from custom_components.casambi_bt_select.selection import ImportSelection
 from homeassistant import config_entries, loader
+from homeassistant.components import frontend
 from homeassistant.components.brands import BrandsIntegrationView
-from homeassistant.components.http import KEY_AUTHENTICATED
+from homeassistant.components.http import KEY_AUTHENTICATED, HomeAssistantHTTP
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers.http import KEY_ALLOW_CONFIGURED_CORS
 from homeassistant.helpers.translation import async_get_translations
 
 
@@ -572,3 +575,161 @@ async def test_brand_icon_for_both_themes(tmp_path):
         with Image.open(BytesIO(response.body)) as icon:
             assert icon.size == (size, size)
             icon.verify()
+
+
+@pytest.mark.asyncio
+async def test_network_device_associations(tmp_path):
+    """Reparent 0.2.1 registry entries, including colliding scene/group IDs."""
+    hass = HomeAssistant(str(tmp_path))
+    loader.async_setup(hass)
+    entry = make_entry(
+        options={
+            "selected_units": [],
+            "selected_groups": ["1"],
+            "selected_scenes": ["1", "2"],
+            "scene_lights": ["1"],
+        }
+    )
+    hass.config_entries = Mock()
+    hass.config_entries.async_get_known_entry.return_value = entry
+    hass.config_entries.async_get_entry.return_value = entry
+    hass.config_entries.async_wait_initialized = AsyncMock()
+    hass.config_entries.async_forward_entry_setups = AsyncMock()
+    dr.async_setup(hass)
+    await dr.async_load(hass, load_empty=True)
+    await er.async_load(hass, load_empty=True)
+    devices = dr.async_get(hass)
+    entities = er.async_get(hass)
+    hub = devices.async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={(DOMAIN, "net")}, name="Demo"
+    )
+    # Manually renamed before upgrading, while all four belonged to Demo.
+    old_ids = {}
+    for domain, uid in (
+        ("light", "net-scene-1"),
+        ("scene", "net-scene-2"),
+        ("light", "net-group-1"),
+        ("number", "net-group-1"),
+    ):
+        row = entities.async_get_or_create(
+            domain, DOMAIN, uid, config_entry=entry, device_id=hub.id
+        )
+        custom_id = f"{domain}.custom_{uid.replace('-', '_')}"
+        old_ids[domain, uid] = entities.async_update_entity(
+            row.entity_id, new_entity_id=custom_id
+        ).entity_id
+    network = catalog()
+    for _ in range(2):
+        with (
+            patch.object(casambi_bt_select, "Casambi", return_value=network),
+            patch.object(casambi_bt_select, "get_async_client"),
+            patch.object(CasambiApi, "connect", new_callable=AsyncMock),
+        ):
+            assert await casambi_bt_select.async_setup_entry(hass, entry)
+        emitted = await setup_platforms(hass, entry)
+        assert emitted.keys() == old_ids.keys()
+        for (domain, uid), entity in emitted.items():
+            device = devices.async_get_or_create_from_info(
+                config_entry_id=entry.entry_id,
+                config_subentry_id=None,
+                device_info=entity.device_info,
+            )
+            assert device.via_device_id == hub.id
+            row = entities.async_get_or_create(
+                domain, DOMAIN, uid, config_entry=entry, device_id=device.id
+            )
+            assert row.entity_id == old_ids[domain, uid]
+            assert row.device_id == device.id
+    group = entities.async_get(old_ids["light", "net-group-1"]).device_id
+    assert entities.async_get(old_ids["number", "net-group-1"]).device_id == group
+    assert (
+        len(
+            {
+                row.device_id
+                for row in er.async_entries_for_config_entry(entities, entry.entry_id)
+            }
+        )
+        == 3
+    )
+    assert len(dr.async_entries_for_config_entry(devices, entry.entry_id)) == 4
+
+    # Change one scene's domain and deselect the group. Keep the scene's device
+    # identity even during the interval before the new platform registers it.
+    scene_device = entities.async_get(old_ids["light", "net-scene-1"]).device_id
+    updated = make_entry(
+        options={**entry.options, "selected_groups": [], "scene_lights": []},
+        entry_id=entry.entry_id,
+    )
+    hass.config_entries.async_get_known_entry.return_value = updated
+    hass.config_entries.async_get_entry.return_value = updated
+    with (
+        patch.object(casambi_bt_select, "Casambi", return_value=network),
+        patch.object(casambi_bt_select, "get_async_client"),
+        patch.object(CasambiApi, "connect", new_callable=AsyncMock),
+    ):
+        await casambi_bt_select.async_setup_entry(hass, updated)
+    assert devices.async_get(group) is None
+    assert devices.async_get(scene_device).via_device_id == hub.id
+    assert (
+        entities.async_get(old_ids["scene", "net-scene-2"]).entity_id
+        == old_ids["scene", "net-scene-2"]
+    )
+
+
+def test_library_independent_dimmer_limit():
+    """Two dimmer offsets in casambi-bt 0.3.2 share one writable and readable level."""
+    unit = Unit(
+        1,
+        1,
+        "two",
+        "addr",
+        "Two",
+        "1",
+        UnitType(
+            1,
+            "2CH",
+            "maker",
+            "",
+            2,
+            [
+                UnitControl(UnitControlType.DIMMER, offset, 8, 0, False)
+                for offset in (0, 8)
+            ],
+        ),
+    )
+    state = UnitState()
+    state.dimmer = 73
+    packed = unit.getStateAsBytes(state)
+    assert packed[:2] == bytes([73, 73])
+    unit.setStateFromBytes(bytes([25, 100]))
+    assert unit.state.dimmer == 100
+
+
+@pytest.mark.asyncio
+async def test_bundled_help_and_settings_registration(tmp_path):
+    """Resolve the manifest help link through HA's router before pairing a network."""
+    hass = HomeAssistant(str(tmp_path))
+    loader.async_setup(hass)
+    http = HomeAssistantHTTP(hass, None, None, None, None, 0, [], "modern", None)
+    http.app[KEY_ALLOW_CONFIGURED_CORS] = lambda _: None
+    hass.http = http
+    changes = Mock()
+    hass.data[frontend.DATA_EXTRA_MODULE_URL] = frontend.UrlManager(changes, [])
+    await casambi_bt_select.async_setup(hass, {})
+    await casambi_bt_select.async_setup(hass, {})
+    changes.assert_called_once()
+    integration = await loader.async_get_integration(hass, DOMAIN)
+    help_path = integration.manifest["documentation"]
+    (module_url,) = hass.data[frontend.DATA_EXTRA_MODULE_URL].urls
+    for url, filename in (
+        (help_path, "help.html"),
+        (module_url, "settings.js"),
+        (f"/{DOMAIN}/translations/ru.json", "ru.json"),
+    ):
+        request = make_mocked_request("GET", url, app=http.app)
+        match = await http.app.router.resolve(request)
+        request._match_info = match  # noqa: SLF001
+        response = await match.handler(request)
+        assert response.status == 200
+        assert response._path.name == filename  # noqa: SLF001
+        assert response._path.is_file()  # noqa: SLF001

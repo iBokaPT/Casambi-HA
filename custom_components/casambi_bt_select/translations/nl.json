@@ -107,5 +107,12 @@
                 "light": "Dimbare lamp"
             }
         }
+    },
+    "entity": {
+        "number": {
+            "vertical": {
+                "name": "Verticaal"
+            }
+        }
     }
 }

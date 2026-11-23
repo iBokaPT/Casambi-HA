@@ -40,6 +40,12 @@ class CasambiEntity(Entity, metaclass=ABCMeta):
 
         self._attr_should_poll = False
 
+    def _hub_link(self) -> dict[str, str | tuple[str, str] | None]:
+        """Use the HA device ID where supported, or the legacy identifier pair."""
+        if hasattr(DeviceInfo, "via_device_id"):
+            return {"via_device_id": self._api.hub_device_id}
+        return {"via_device": (DOMAIN, self._api.casa.networkId)}
+
     @property
     def available(self) -> bool:
         """Return True if entity is available."""
@@ -77,11 +83,24 @@ class CasambiNetworkEntity(CasambiEntity, metaclass=ABCMeta):
     @property
     def device_info(self) -> DeviceInfo:
         """Return device information about this Casambi entity."""
+        network = (DOMAIN, self._api.casa.networkId)
+        if isinstance(self._obj, (CasambiGroup, CasambiScene)):
+            if isinstance(self._obj, CasambiGroup):
+                kind, object_id = "Group", self._obj.groudId
+            else:
+                kind, object_id = "Scene", self._obj.sceneId
+            return DeviceInfo(
+                identifiers={(DOMAIN, f"{network[1]}-{kind.lower()}-{object_id}")},
+                name=self._obj.name,
+                manufacturer="Casambi",
+                model=kind,
+                **self._hub_link(),
+            )
         return DeviceInfo(
             name=self._api.casa.networkName,
             manufacturer="Casambi",
             model="Network",
-            identifiers={(DOMAIN, self._api.casa.networkId)},
+            identifiers={network},
         )
 
 
@@ -164,7 +183,7 @@ class CasambiUnitEntity(CasambiEntity, metaclass=ABCMeta):
             model=unit.unitType.model,
             sw_version=unit.firmwareVersion,
             identifiers={(DOMAIN, unit.uuid)},
-            via_device=(DOMAIN, self._api.casa.networkId),
+            **self._hub_link(),
         )
 
     @property

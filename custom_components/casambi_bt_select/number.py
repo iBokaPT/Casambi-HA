@@ -108,7 +108,7 @@ class CasambiVerticalNumberGroup(CasambiVerticalNumber, CasambiNetworkGroup):
         """Initialize a Casambi vertical group entity."""
 
         desc = TypedNumberEntityDescription(
-            key=str(group.groudId), name=group.name, entity_type="vertical"
+            key=str(group.groudId), translation_key="vertical", entity_type="vertical"
         )
 
         self._obj: Group

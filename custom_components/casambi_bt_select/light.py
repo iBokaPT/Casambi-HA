@@ -79,7 +79,7 @@ class CasambiSceneLight(CasambiNetworkEntity, LightEntity, RestoreEntity):
         """Use the same Casambi identity as the standard scene."""
         self._obj: Scene
         super().__init__(
-            api, EntityDescription(key=str(scene.sceneId), name=scene.name), scene
+            api, EntityDescription(key=str(scene.sceneId), name=None), scene
         )
 
     async def async_added_to_hass(self) -> None:
@@ -312,7 +312,7 @@ class CasambiLightGroup(CasambiLight, CasambiNetworkGroup):
         self._attr_supported_color_modes = supported_modes
 
         desc = TypedEntityDescription(
-            key=str(group.groudId), name=group.name, entity_type="light"
+            key=str(group.groudId), name=None, entity_type="light"
         )
 
         super().__init__(api, desc, group)

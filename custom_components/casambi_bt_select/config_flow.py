@@ -32,6 +32,7 @@ from homeassistant.helpers.translation import async_get_translations
 from . import CasambiApi, get_cache_dir, get_hidden_scenes
 from .const import CASA_LIGHT_CTRL_TYPES, DOMAIN
 from .selection import ImportSelection
+from .web import async_register_ui
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -149,21 +150,32 @@ class ImportSteps:
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
         """Offer one mutually exclusive mode per visible scene."""
+        if user_input is not None:
+            for field, uid in self.form.scene_fields.items():
+                self.pending.set_scene_mode(uid, user_input[field])
+            return await self.async_step_select_objects()
+        labels = await async_get_translations(
+            self.hass, self.hass.config.language, "selector", {DOMAIN}
+        )
+        prefix = f"component.{DOMAIN}.selector.scene_mode.options."
+        choices = [
+            {"value": value, "label": labels.get(prefix + value) or fallback}
+            for value, fallback in (
+                ("skip", "Do not import"),
+                ("scene", "Scene"),
+                ("light", "Dimmable light"),
+            )
+        ]
         schema = {}
         for field, uid in self.form.scene_fields.items():
-            if user_input is not None:
-                self.pending.set_scene_mode(uid, user_input[field])
-            else:
-                mode = self.pending.scene_domain(uid) or "skip"
-                schema[vol.Required(field, default=mode)] = SelectSelector(
-                    SelectSelectorConfig(
-                        options=["skip", "scene", "light"],
-                        translation_key="scene_mode",
-                        mode=SelectSelectorMode.DROPDOWN,
-                    )
+            mode = self.pending.scene_domain(uid) or "skip"
+            schema[vol.Required(field, default=mode)] = SelectSelector(
+                SelectSelectorConfig(
+                    options=choices,
+                    translation_key="scene_mode",
+                    mode=SelectSelectorMode.DROPDOWN,
                 )
-        if user_input is not None:
-            return await self.async_step_select_objects()
+            )
         return self.async_show_form(step_id="scenes", data_schema=vol.Schema(schema))
 
 
@@ -252,6 +264,7 @@ class ConfigFlow(ImportSteps, config_entries.ConfigFlow, domain=DOMAIN):
     ) -> FlowResult:
         """Handle entry of network information and attempt to connect."""
 
+        await async_register_ui(self.hass)
         suggested_input = {}
         if self.discovery_info:
             suggested_input[CONF_ADDRESS] = self.discovery_info.address
@@ -302,6 +315,7 @@ class ConfigFlow(ImportSteps, config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_reauth(self, _entry_data: Mapping[str, Any]) -> FlowResult:
         """Handle re-authentication with Casambi."""
+        await async_register_ui(self.hass)
         self.entry = self.hass.config_entries.async_get_entry(self.context["entry_id"])
         return await self.async_step_reauth_confirm()
 

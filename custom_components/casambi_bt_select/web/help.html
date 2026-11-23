@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Casambi Bluetooth Select</title>
+<style>
+  :root { color-scheme: light dark; font: 1rem/1.6 system-ui, sans-serif }
+  body { max-width: 44rem; margin: 2rem auto; padding: 0 1.25rem 30vh }
+  nav { display: flex; flex-wrap: wrap; gap: .4rem 1.3rem }
+  section { scroll-margin-top: 1rem }
+  p { white-space: pre-line }
+</style>
+<main>
+  <h1>Casambi Bluetooth Select</h1>
+  <nav aria-label="Sections">
+    <a href="#user">Network ID</a><a href="#units">Luminaires</a>
+    <a href="#groups">Groups</a><a href="#scenes">Scenes</a>
+    <a href="#apply">Apply selection</a>
+  </nav>
+  <section id="user"><h2>Connect to your Casambi network</h2><p>Open Luminaires → Edit in Casambi. Select a luminaire, open Details and enter its Network ID and the network password in Home Assistant.</p></section>
+  <section id="units"><h2>Luminaires</h2><p>Select the lights to import. Supported controls depend on the fixture profile and include on/off, brightness, color temperature, RGB, RGBW and vertical balance.</p></section>
+  <section id="groups"><h2>Groups</h2><p>Select each group you want to control. You can also select its members individually under Luminaires.</p></section>
+  <section id="scenes"><h2>Scenes</h2><p>Choose Do not import, Scene, or Dimmable light for each scene. A dimmable light controls brightness for the whole scene.</p></section>
+  <section id="apply"><h2>Apply selection</h2><p>Return to selection keeps your edits in the draft. Apply selection saves your choices for this network.</p></section>
+</main>
+<script type="module">
+  const url = new URL(location.href);
+  const preferred = (url.searchParams.get("lang") || navigator.language).split("-")[0];
+  const language = ["ru", "en", "de", "nl"].includes(preferred) ? preferred : "en";
+  const response = await fetch(`./translations/${language}.json`);
+  if (response.ok) {
+    const { config, options } = await response.json();
+    document.documentElement.lang = language;
+    for (const section of document.querySelectorAll("section")) {
+      const id = section.id;
+      const apply = id === "apply";
+      const step = config.step[apply ? "select_objects" : id];
+      const title = apply ? step.menu_options.apply : step.title;
+      const text = apply ? step.description + "\n\n" +
+        options.step.confirm.description.split("\n\n")[0] : step.description;
+      section.querySelector("h2").textContent = title;
+      section.querySelector("p").textContent = text.replaceAll("**", "").replaceAll("`", "");
+      document.querySelector(`nav a[href="#${id}"]`).textContent =
+        id === "user" ? config.step.user.data.address : title;
+    }
+    document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  }
+</script>
+</html>

@@ -113,5 +113,12 @@
                 "light": "Dimmbare Leuchte"
             }
         }
+    },
+    "entity": {
+        "number": {
+            "vertical": {
+                "name": "Vertikal"
+            }
+        }
     }
 }

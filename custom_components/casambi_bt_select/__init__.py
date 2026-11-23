@@ -21,14 +21,28 @@ from homeassistant.exceptions import (
     ConfigEntryError,
     ConfigEntryNotReady,
 )
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import (
+    config_validation as cv,
+    device_registry as dr,
+    entity_registry as er,
+)
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.httpx_client import get_async_client
+from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN, PLATFORMS
 from .selection import ImportSelection
+from .web import async_register_ui
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 _LOGGER: Final = logging.getLogger(__name__)
+
+
+async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
+    """Make the bundled settings help available before a network is connected."""
+    await async_register_ui(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -38,15 +52,62 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     api.selection = ImportSelection.from_entry(hass, entry, api.casa.networkId)
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = api
 
+    devices = dr.async_get(hass)
+    hub = devices.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={(DOMAIN, api.casa.networkId)},
+        name=api.casa.networkName,
+        manufacturer="Casambi",
+        model="Network",
+    )
+    api.hub_device_id = hub.id
+
     if entry.options:
         registry = er.async_get(hass)
+        affected_devices: dict[str, str] = {}
         for entity_id in api.selection.obsolete_entities(
             hass,
             entry,
             api.casa.networkId,
             keep_legacy_status="selected_units" not in entry.options,
         ):
+            row = registry.async_get(entity_id)
+            if (
+                row
+                and row.device_id
+                and row.unique_id.startswith(
+                    (f"{api.casa.networkId}-group-", f"{api.casa.networkId}-scene-")
+                )
+            ):
+                affected_devices[row.device_id] = row.unique_id
             registry.async_remove(entity_id)
+
+        # Keep the scene device (and its area) across a scene/light transition.
+        # Only retire an empty card that belonged to an explicitly removed object.
+        selected_devices = {
+            (DOMAIN, f"{api.casa.networkId}-{kind}-{uid}")
+            for kind, ids in (
+                ("group", api.selection.groups),
+                ("scene", api.selection.scenes),
+            )
+            for uid in ids
+        }
+        for device_id, object_key in affected_devices.items():
+            device = devices.async_get(device_id)
+            if (
+                device
+                and device.via_device_id == hub.id
+                and (DOMAIN, object_key) in device.identifiers
+                and not device.identifiers.intersection(selected_devices)
+                and not er.async_entries_for_device(
+                    registry, device_id, include_disabled_entities=True
+                )
+            ):
+                if hasattr(device, "config_entry_id"):
+                    if device.config_entry_id == entry.entry_id:
+                        devices.async_remove_device(device_id)
+                elif device.config_entries == {entry.entry_id}:
+                    devices.async_remove_device(device_id)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
@@ -112,6 +173,7 @@ class CasambiApi:
     ) -> None:
         """Initialize a Casambi API."""
 
+        self.hub_device_id: str | None = None
         self.hass = hass
         self.conf_entry = conf_entry
         self.selection = ImportSelection()
