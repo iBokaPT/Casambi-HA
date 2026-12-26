@@ -10,17 +10,20 @@
         },
         "error": {
             "cannot_connect": "Failed to connect",
-            "invalid_address": "The bluetooth MAC address of the network is invalid.",
+            "invalid_address": "Enter the 12-character Network ID from Casambi. Use only 0–9 and A–F, with or without colons.",
             "invalid_auth": "Invalid authentication",
             "unknown": "Unexpected error"
         },
         "step": {
             "user": {
                 "title": "Connect to your Casambi network",
-                "description": "Welcome! Enter your Casambi network ID and password.\n\nIn the Casambi app, open **Luminaires → Edit**, choose any luminaire on this network and open **Details**. Enter the **Network ID** in the format `AA:BB:CC:DD:EE:FF`.\n\nNext, choose which luminaires, groups and scenes to add to Home Assistant.",
+                "description": "Welcome! Enter your Casambi network ID and password.\n\nIn the Casambi app, open **Luminaires → Edit**, choose any luminaire on this network and open **Details**. Copy the **Network ID**.\n\nNext, choose which luminaires, groups and scenes to add to Home Assistant.",
                 "data": {
                     "address": "Network ID",
                     "password": "Network password"
+                },
+                "data_description": {
+                    "address": "Paste the Network ID from the Casambi app. Colons are optional."
                 }
             },
             "reauth_confirm": {
@@ -75,6 +78,7 @@
                     "units": "Luminaires",
                     "groups": "Groups",
                     "scenes": "Scenes",
+                    "refresh_catalog": "Refresh device list",
                     "apply": "Apply selection"
                 }
             },
@@ -98,6 +102,11 @@
                 "title": "Scenes",
                 "submit": "Return to selection",
                 "description": "Choose a mode for each scene. **Do not import** skips the scene (default). **Scene** creates an entity you can activate. **Dimmable light** adds an on/off switch and a brightness control for the whole scene."
+            },
+            "refresh_catalog": {
+                "title": "Could not refresh the device list",
+                "description": "Check that Home Assistant can reach Casambi Cloud and try again. Your current selection is still available.",
+                "submit": "Return to selection"
             }
         },
         "abort": {

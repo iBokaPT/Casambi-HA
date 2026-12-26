@@ -10,17 +10,20 @@
         },
         "error": {
             "cannot_connect": "Kon geen verbinding maken",
-            "invalid_address": "The bluetooth MAC address of the network is invalid.",
+            "invalid_address": "Voer de Casambi-netwerk-ID van 12 tekens in. Gebruik 0–9 en A–F, eventueel met dubbele punten.",
             "invalid_auth": "Foutieve authenticatie",
             "unknown": "Onverwachte fout"
         },
         "step": {
             "user": {
                 "title": "Verbinden met je Casambi-netwerk",
-                "description": "Welkom! Voer de ID en het wachtwoord van je Casambi-netwerk in.\n\nOpen in de Casambi-app **Armaturen → Bewerken**, kies een armatuur in dit netwerk en open **Details**. Voer de **Netwerk-ID** in als `AA:BB:CC:DD:EE:FF`.\n\nKies vervolgens de armaturen, groepen en scènes voor Home Assistant.",
+                "description": "Welkom! Voer de ID en het wachtwoord van je Casambi-netwerk in.\n\nOpen in de Casambi-app **Armaturen → Bewerken**, kies een armatuur in dit netwerk en open **Details**. Kopieer de **Netwerk-ID**.\n\nKies vervolgens de armaturen, groepen en scènes voor Home Assistant.",
                 "data": {
                     "address": "Netwerk-ID",
                     "password": "Netwerkwachtwoord"
+                },
+                "data_description": {
+                    "address": "Plak de netwerk-ID uit de Casambi-app. Dubbele punten zijn optioneel."
                 }
             },
             "select_objects": {
@@ -69,6 +72,7 @@
                     "units": "Armaturen",
                     "groups": "Groepen",
                     "scenes": "Scènes",
+                    "refresh_catalog": "Apparaatlijst vernieuwen",
                     "apply": "Selectie toepassen"
                 }
             },
@@ -92,6 +96,11 @@
                 "title": "Scènes",
                 "submit": "Terug naar selectie",
                 "description": "Kies een modus voor elke scène. **Niet importeren** slaat de scène over (standaard). **Scène** maakt een entiteit waarmee je de scène activeert. **Dimbare lamp** voegt een schakelaar en een helderheidsregelaar voor de hele scène toe."
+            },
+            "refresh_catalog": {
+                "title": "Apparaatlijst kon niet worden vernieuwd",
+                "description": "Controleer of Home Assistant de Casambi-cloud kan bereiken en probeer het opnieuw. Je selectie blijft behouden.",
+                "submit": "Terug naar selectie"
             }
         },
         "abort": {

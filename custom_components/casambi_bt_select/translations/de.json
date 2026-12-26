@@ -12,15 +12,19 @@
         "error": {
             "cannot_connect": "Verbindung fehlgeschlagen",
             "invalid_auth": "Anmeldung ungültig",
-            "unknown": "Unerwarteter Fehler"
+            "unknown": "Unerwarteter Fehler",
+            "invalid_address": "Gib die 12-stellige Casambi-Netzwerk-ID aus den Zeichen 0–9 und A–F ein. Doppelpunkte sind optional."
         },
         "step": {
             "user": {
                 "title": "Mit dem Casambi-Netzwerk verbinden",
-                "description": "Willkommen! Gib die ID und das Passwort deines Casambi-Netzwerks ein.\n\nÖffne in der Casambi-App **Leuchten → Bearbeiten**, wähle eine Leuchte in diesem Netzwerk und öffne **Details**. Gib die **Netzwerk-ID** im Format `AA:BB:CC:DD:EE:FF` ein.\n\nWähle im nächsten Schritt die Leuchten, Gruppen und Szenen für Home Assistant.",
+                "description": "Willkommen! Gib die ID und das Passwort deines Casambi-Netzwerks ein.\n\nÖffne in der Casambi-App **Leuchten → Bearbeiten**, wähle eine Leuchte in diesem Netzwerk und öffne **Details**. Kopiere die **Netzwerk-ID**.\n\nWähle im nächsten Schritt die Leuchten, Gruppen und Szenen für Home Assistant.",
                 "data": {
                     "address": "Netzwerk-ID",
                     "password": "Netzwerkpasswort"
+                },
+                "data_description": {
+                    "address": "Füge die Netzwerk-ID aus der Casambi-App ein. Doppelpunkte sind optional."
                 }
             },
             "reauth_confirm": {
@@ -75,6 +79,7 @@
                     "units": "Leuchten",
                     "groups": "Gruppen",
                     "scenes": "Szenen",
+                    "refresh_catalog": "Geräteliste aktualisieren",
                     "apply": "Auswahl übernehmen"
                 }
             },
@@ -98,6 +103,11 @@
                 "title": "Szenen",
                 "submit": "Zurück zur Auswahl",
                 "description": "Wähle für jede Szene einen Modus. **Nicht importieren** überspringt die Szene (Standard). **Szene** erstellt eine Entität zum Aktivieren der Szene. **Dimmbare Leuchte** erstellt einen Schalter und einen Helligkeitsregler für die gesamte Szene."
+            },
+            "refresh_catalog": {
+                "title": "Geräteliste konnte nicht aktualisiert werden",
+                "description": "Prüfe, ob Home Assistant die Casambi-Cloud erreichen kann, und versuche es erneut. Deine Auswahl bleibt erhalten.",
+                "submit": "Zurück zur Auswahl"
             }
         },
         "abort": {

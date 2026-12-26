@@ -40,12 +40,6 @@ class CasambiEntity(Entity, metaclass=ABCMeta):
 
         self._attr_should_poll = False
 
-    def _hub_link(self) -> dict[str, str | tuple[str, str] | None]:
-        """Use the HA device ID where supported, or the legacy identifier pair."""
-        if hasattr(DeviceInfo, "via_device_id"):
-            return {"via_device_id": self._api.hub_device_id}
-        return {"via_device": (DOMAIN, self._api.casa.networkId)}
-
     @property
     def available(self) -> bool:
         """Return True if entity is available."""
@@ -57,7 +51,7 @@ class CasambiEntity(Entity, metaclass=ABCMeta):
 
 
 class CasambiNetworkEntity(CasambiEntity, metaclass=ABCMeta):
-    """Defines a Casambi Entity belonging to the network device."""
+    """Base entity for network-level Casambi objects."""
 
     def __init__(
         self,
@@ -81,27 +75,21 @@ class CasambiNetworkEntity(CasambiEntity, metaclass=ABCMeta):
         return name
 
     @property
-    def device_info(self) -> DeviceInfo:
-        """Return device information about this Casambi entity."""
-        network = (DOMAIN, self._api.casa.networkId)
+    def device_info(self) -> DeviceInfo | None:
+        """Return a device for a group or scene."""
+        network_id = self._api.casa.networkId
         if isinstance(self._obj, (CasambiGroup, CasambiScene)):
             if isinstance(self._obj, CasambiGroup):
                 kind, object_id = "Group", self._obj.groudId
             else:
                 kind, object_id = "Scene", self._obj.sceneId
             return DeviceInfo(
-                identifiers={(DOMAIN, f"{network[1]}-{kind.lower()}-{object_id}")},
+                identifiers={(DOMAIN, f"{network_id}-{kind.lower()}-{object_id}")},
                 name=self._obj.name,
                 manufacturer="Casambi",
                 model=kind,
-                **self._hub_link(),
             )
-        return DeviceInfo(
-            name=self._api.casa.networkName,
-            manufacturer="Casambi",
-            model="Network",
-            identifiers={network},
-        )
+        return None
 
 
 class CasambiNetworkGroup(CasambiNetworkEntity, metaclass=ABCMeta):
@@ -183,7 +171,6 @@ class CasambiUnitEntity(CasambiEntity, metaclass=ABCMeta):
             model=unit.unitType.model,
             sw_version=unit.firmwareVersion,
             identifiers={(DOMAIN, unit.uuid)},
-            **self._hub_link(),
         )
 
     @property

@@ -17,7 +17,16 @@
     <a href="#groups">Groups</a><a href="#scenes">Scenes</a>
     <a href="#apply">Apply selection</a>
   </nav>
-  <section id="user"><h2>Connect to your Casambi network</h2><p>Open Luminaires → Edit in Casambi. Select a luminaire, open Details and enter its Network ID and the network password in Home Assistant.</p></section>
+  <header id="welcome">
+    <h2>Connect to your Casambi network</h2>
+    <p>Welcome! Enter your Casambi network ID and password.</p>
+  </header>
+  <section id="user">
+    <h2>Network ID</h2>
+    <p>In the Casambi app, open Luminaires → Edit, choose any luminaire on this network and open Details. Copy the Network ID.</p>
+    <p>Paste the Network ID from the Casambi app. Colons are optional.</p>
+    <p>Next, choose which luminaires, groups and scenes to add to Home Assistant.</p>
+  </section>
   <section id="units"><h2>Luminaires</h2><p>Select the lights to import. Supported controls depend on the fixture profile and include on/off, brightness, color temperature, RGB, RGBW and vertical balance.</p></section>
   <section id="groups"><h2>Groups</h2><p>Select each group you want to control. You can also select its members individually under Luminaires.</p></section>
   <section id="scenes"><h2>Scenes</h2><p>Choose Do not import, Scene, or Dimmable light for each scene. A dimmable light controls brightness for the whole scene.</p></section>
@@ -31,7 +40,19 @@
   if (response.ok) {
     const { config, options } = await response.json();
     document.documentElement.lang = language;
-    for (const section of document.querySelectorAll("section")) {
+    const plain = text => text.replaceAll("**", "").replaceAll("`", "");
+    const user = config.step.user;
+    const [welcome, directions, nextStep] = user.description.split("\n\n");
+    document.querySelector("#welcome h2").textContent = user.title;
+    document.querySelector("#welcome p").textContent = plain(welcome);
+    document.querySelector("#user h2").textContent = user.data.address;
+    document.querySelector('nav a[href="#user"]').textContent = user.data.address;
+    const [details, paste, next] = document.querySelectorAll("#user p");
+    details.textContent = plain(directions);
+    paste.textContent = user.data_description.address;
+    next.textContent = plain(nextStep);
+
+    for (const section of document.querySelectorAll("section:not(#user)")) {
       const id = section.id;
       const apply = id === "apply";
       const step = config.step[apply ? "select_objects" : id];
@@ -39,9 +60,8 @@
       const text = apply ? step.description + "\n\n" +
         options.step.confirm.description.split("\n\n")[0] : step.description;
       section.querySelector("h2").textContent = title;
-      section.querySelector("p").textContent = text.replaceAll("**", "").replaceAll("`", "");
-      document.querySelector(`nav a[href="#${id}"]`).textContent =
-        id === "user" ? config.step.user.data.address : title;
+      section.querySelector("p").textContent = plain(text);
+      document.querySelector(`nav a[href="#${id}"]`).textContent = title;
     }
     document.getElementById(location.hash.slice(1))?.scrollIntoView();
   }

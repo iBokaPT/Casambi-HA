@@ -3,12 +3,17 @@ const domain = "casambi_bt_select";
 const base = "/" + domain;
 const sections = new Set(["user", "units", "groups", "scenes", "apply"]);
 const dictionaries = new Map();
+const moduleVersion = new URL(import.meta.url).searchParams.get("v");
+
+function currentLanguage(hass) {
+  return hass.language || hass.locale?.language || "en";
+}
 
 function dictionary(locale) {
   const language = locale.split("-")[0];
   const supported = ["ru", "en", "de", "nl"].includes(language) ? language : "en";
   if (!dictionaries.has(supported)) {
-    const request = fetch(`${base}/translations/${supported}.json`).then(response => {
+    const request = fetch(`${base}/translations/${supported}.json?v=${moduleVersion}`).then(response => {
       if (!response.ok) throw new Error(String(response.status));
       return response.json();
     }).catch(() => {
@@ -28,8 +33,8 @@ function helpUrl(language, stepId) {
 
 window.addEventListener("show-dialog", event => {
   const params = event.detail?.dialogParams;
-  const owner = params?.domain ?? params?.manifest?.domain ?? params?.startFlowHandler;
-  if (event.detail?.dialogTag !== "dialog-data-entry-flow" || owner !== domain) return;
+  if (event.detail?.dialogTag !== "dialog-data-entry-flow" || !params) return;
+  if (![params.domain, params.manifest?.domain, params.startFlowHandler].includes(domain)) return;
   const original = params.flowConfig;
   if (!original) return;
   const flow = { ...original };
@@ -40,6 +45,9 @@ window.addEventListener("show-dialog", event => {
   // Supply the installed labels to HA's normal renderers for this dialog only.
   for (const key of Object.keys(original).filter(key => key.startsWith("render"))) {
     flow[key] = (hass, ...args) => {
+      const [step, field] = args;
+      if (key === "renderShowFormStepFieldLabel" &&
+          step?.step_id === "units" && field?.name === "units") return "";
       const context = Object.create(hass);
       context.localize = (key, ...args) => {
         const [placeholders] = args;
@@ -60,7 +68,7 @@ window.addEventListener("show-dialog", event => {
   for (const key of ["createFlow", "fetchFlow", "handleFlowStep"]) {
     if (!original[key]) continue;
     flow[key] = async (hass, ...args) => {
-      const language = hass.language || "en";
+      const language = currentLanguage(hass);
       const [step, labels] = await Promise.all([
         original[key](hass, ...args), dictionary(language),
       ]);
@@ -86,13 +94,13 @@ window.addEventListener("click", event => {
   const dialog = path.find(el => el.localName === "dialog-data-entry-flow");
   const form = dialog?.shadowRoot?.querySelector("step-flow-form");
   if (form?.domain === domain) {
-    link.href = helpUrl(form.hass.language, form.step.step_id);
+    link.href = helpUrl(currentLanguage(form.hass), form.step.step_id);
   }
 }, { capture: true });
 
 // HA positions the menu itself. Match the actual trigger width on each opening,
 // including after the dialog is resized or opened using the keyboard.
-window.addEventListener("wa-show", event => {
+function sizeSceneMenu(event) {
   const path = event.composedPath();
   const form = path.find(el => el.localName === "step-flow-form");
   if (form?.domain !== domain || form.step?.step_id !== "scenes") return;
@@ -103,4 +111,8 @@ window.addEventListener("wa-show", event => {
     menu.style.boxSizing = "border-box";
     menu.style.width = field.getBoundingClientRect().width + "px";
   }
-}, { capture: true });
+}
+
+for (const event of ["wa-show", "pointerdown", "keydown"]) {
+  window.addEventListener(event, sizeSceneMenu, { capture: true });
+}

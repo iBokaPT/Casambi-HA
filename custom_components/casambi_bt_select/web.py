@@ -6,6 +6,7 @@ from homeassistant.components import frontend
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.singleton import singleton
+from homeassistant.loader import async_get_integration
 
 from .const import DOMAIN
 
@@ -32,6 +33,7 @@ async def async_register_ui(hass: HomeAssistant) -> None:
         return
     await _register_assets(hass)
     modules = hass.data.get(frontend.DATA_EXTRA_MODULE_URL)
-    url = f"{BASE}/settings.js?v=0.3.0"
+    integration = await async_get_integration(hass, DOMAIN)
+    url = f"{BASE}/settings.js?v={integration.version}"
     if modules is not None and url not in modules.urls:
         frontend.add_extra_js_url(hass, url)

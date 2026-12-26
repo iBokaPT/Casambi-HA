@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import logging
+import re
 from typing import Any
 
 from CasambiBt import Casambi, UnitControlType
-from CasambiBt.errors import AuthenticationError, NetworkNotFoundError
+from CasambiBt._network import Network
+from CasambiBt.errors import AuthenticationError, CasambiBtError, NetworkNotFoundError
+from httpx import HTTPError
 import voluptuous as vol
 
 from homeassistant import config_entries
@@ -19,6 +22,7 @@ from homeassistant.components.bluetooth.models import BluetoothServiceInfoBleak
 from homeassistant.const import CONF_ADDRESS, CONF_PASSWORD
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowResult
+from homeassistant.exceptions import HomeAssistantError
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.httpx_client import get_async_client
@@ -53,7 +57,7 @@ REAUTH_SCHEMA = vol.Schema(
 class ImportForm:
     """Snapshot of the objects displayed during setup or in options."""
 
-    def __init__(self, casa: Casambi, hidden_scenes: set[str]) -> None:
+    def __init__(self, casa: Casambi | Network, hidden_scenes: set[str]) -> None:
         """Copy IDs and names while the network is connected."""
         controls = {*CASA_LIGHT_CTRL_TYPES, UnitControlType.VERTICAL}
         self.units = {
@@ -75,6 +79,7 @@ class ImportSteps:
 
     form: ImportForm
     pending: ImportSelection
+    menu_category = "config"
 
     async def async_step_select_objects(
         self, user_input: dict[str, Any] | None = None
@@ -83,15 +88,19 @@ class ImportSteps:
         # Sending label values keeps the four choices readable even when an
         # open browser still has translations from before the menu existed.
         labels = await async_get_translations(
-            self.hass, self.hass.config.language, "config", {DOMAIN}
+            self.hass, self.hass.config.language, self.menu_category, {DOMAIN}
         )
-        prefix = f"component.{DOMAIN}.config.step.select_objects.menu_options."
+        prefix = (
+            f"component.{DOMAIN}.{self.menu_category}.step.select_objects.menu_options."
+        )
         fallback = {
             "units": "Luminaires",
             "groups": "Groups",
             "scenes": "Scenes",
-            "apply": "Apply selection",
         }
+        if self.menu_category == "options":
+            fallback["refresh_catalog"] = "Refresh device list"
+        fallback["apply"] = "Apply selection"
         return self.async_show_menu(
             step_id="select_objects",
             menu_options={
@@ -120,7 +129,10 @@ class ImportSteps:
             ] = SelectSelector(
                 SelectSelectorConfig(
                     options=[
-                        {"value": uid, "label": f"{name} ({uid})"}
+                        {
+                            "value": uid,
+                            "label": name if key == "units" else f"{name} ({uid})",
+                        }
                         for uid, name in names.items()
                     ],
                     multiple=True,
@@ -275,14 +287,15 @@ class ConfigFlow(ImportSteps, config_entries.ConfigFlow, domain=DOMAIN):
         if user_input:
             errors = {}
 
-            user_input[CONF_ADDRESS] = format_mac(user_input[CONF_ADDRESS]).upper()
+            address = format_mac(user_input[CONF_ADDRESS].strip()).upper()
 
-            if len(user_input[CONF_ADDRESS]) == 17:
-                await self.async_set_unique_id(user_input[CONF_ADDRESS])
+            if re.fullmatch(r"[0-9A-F]{2}(?::[0-9A-F]{2}){5}", address):
+                credentials = {**user_input, CONF_ADDRESS: address}
+                await self.async_set_unique_id(address)
                 self._abort_if_unique_id_configured()
                 try:
                     self.network_name, self.form = await _validate_input(
-                        self.hass, user_input
+                        self.hass, credentials
                     )
                 except NetworkNotFoundError:
                     errors["base"] = "cannot_connect"
@@ -292,7 +305,7 @@ class ConfigFlow(ImportSteps, config_entries.ConfigFlow, domain=DOMAIN):
                     _LOGGER.exception("Unexpected exception")
                     errors["base"] = "unknown"
                 else:
-                    self.credentials = dict(user_input)
+                    self.credentials = credentials
                     self.pending = ImportSelection()
                     return await self.async_step_select_objects()
             else:
@@ -361,6 +374,8 @@ class ConfigFlow(ImportSteps, config_entries.ConfigFlow, domain=DOMAIN):
 class CasambiOptionsFlow(ImportSteps, config_entries.OptionsFlowWithReload):
     """Select objects from one snapshot of the connected network."""
 
+    menu_category = "options"
+
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
@@ -379,12 +394,66 @@ class CasambiOptionsFlow(ImportSteps, config_entries.OptionsFlowWithReload):
         )
         self.original = dict(entry.options)
         self.network_id = api.casa.networkId
-        self.form = ImportForm(api.casa, api.hidden_scenes)
+        self._use_catalog(api)
+        return await self.async_step_select_objects()
+
+    def _use_catalog(self, api: CasambiApi) -> None:
+        self.catalog, hidden_scenes = api.catalog
+        self.form = ImportForm(self.catalog, hidden_scenes)
         # Previously imported scenes that became hidden are included in the
         # normal removal preview. Opening the menu never removes registry rows.
         self.pending.scenes.difference_update(self.form.hidden_scenes)
         self.pending.scene_lights.intersection_update(self.pending.scenes)
-        return await self.async_step_select_objects()
+
+    def _selection_is_current(self, api: CasambiApi) -> bool:
+        catalog, hidden_scenes = api.catalog
+        return (
+            api.casa.networkId == self.network_id
+            and self.config_entry.options == self.original
+            and catalog is self.catalog
+            and hidden_scenes == self.form.hidden_scenes
+        )
+
+    async def async_step_refresh_catalog(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Refresh from Casambi and open the updated luminaire list."""
+        if user_input is not None:
+            return await self.async_step_select_objects()
+
+        entry = self.config_entry
+        api: CasambiApi | None = self.hass.data.get(DOMAIN, {}).get(entry.entry_id)
+        if api is None or not api.available:
+            return self.async_abort(reason="network_unavailable")
+        if not self._selection_is_current(api):
+            return self.async_abort(reason="selection_changed")
+
+        try:
+            await api.async_refresh_catalog()
+        except (
+            CasambiBtError,
+            HTTPError,
+            HomeAssistantError,
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+        ) as err:
+            _LOGGER.warning(
+                "Could not refresh the Casambi catalog (%s)", type(err).__name__
+            )
+            return self.async_show_form(
+                step_id="refresh_catalog",
+                data_schema=vol.Schema({}),
+            )
+
+        if (
+            self.hass.data.get(DOMAIN, {}).get(entry.entry_id) is not api
+            or entry.options != self.original
+        ):
+            return self.async_abort(reason="selection_changed")
+        self._use_catalog(api)
+        return await self.async_step_units()
 
     async def async_step_apply(
         self, user_input: dict[str, Any] | None = None
@@ -394,11 +463,7 @@ class CasambiOptionsFlow(ImportSteps, config_entries.OptionsFlowWithReload):
         api = self.hass.data.get(DOMAIN, {}).get(entry.entry_id)
         if api is None or not api.available:
             return self.async_abort(reason="network_unavailable")
-        if (
-            api.casa.networkId != self.network_id
-            or entry.options != self.original
-            or api.hidden_scenes != self.form.hidden_scenes
-        ):
+        if not self._selection_is_current(api):
             return self.async_abort(reason="selection_changed")
         self.affected = self.pending.obsolete_entities(
             self.hass, entry, self.network_id
@@ -419,9 +484,7 @@ class CasambiOptionsFlow(ImportSteps, config_entries.OptionsFlowWithReload):
             if api is None or not api.available:
                 return self.async_abort(reason="network_unavailable")
             if (
-                entry.options != self.original
-                or api.casa.networkId != self.network_id
-                or api.hidden_scenes != self.form.hidden_scenes
+                not self._selection_is_current(api)
                 or self.pending.obsolete_entities(self.hass, entry, self.network_id)
                 != self.affected
             ):

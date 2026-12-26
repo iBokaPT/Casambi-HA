@@ -1,5 +1,6 @@
 """Exercise import options, the entity registry and scene commands without BLE."""
 
+from datetime import UTC, datetime, timedelta
 from io import BytesIO
 import json
 from types import MappingProxyType, SimpleNamespace
@@ -16,6 +17,8 @@ from CasambiBt import (
     UnitState,
     UnitType,
 )
+from CasambiBt._cache import Cache
+from httpx import AsyncClient, ConnectError, MockTransport, Response
 from PIL import Image
 import pytest
 
@@ -151,7 +154,13 @@ async def test_upgrade_options_reload_and_registry(tmp_path):
         flow.hass = hass
         flow.handler = entry.entry_id
         first = await flow.async_step_init()
-        assert list(first["menu_options"]) == ["units", "groups", "scenes", "apply"]
+        assert list(first["menu_options"]) == [
+            "units",
+            "groups",
+            "scenes",
+            "refresh_catalog",
+            "apply",
+        ]
         defaults = {}
         for key in ("scenes", "groups", "units"):
             step = getattr(flow, f"async_step_{key}")
@@ -480,8 +489,144 @@ async def test_visibility_from_library_cache(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_menu_navigation_through_ha(tmp_path):
-    """Use HA's real menu dispatcher and cancel without creating any entities."""
+async def test_refresh_catalog_from_options(tmp_path):
+    """Fetch a fresh cloud catalog and preserve import choices when the fetch fails."""
+    hass = HomeAssistant(str(tmp_path))
+    loader.async_setup(hass)
+    hass.config_entries = config_entries.ConfigEntries(hass, {})
+    await hass.config_entries.async_initialize()
+    dr.async_setup(hass)
+    await dr.async_load(hass, load_empty=True)
+    await er.async_load(hass, load_empty=True)
+    entry = make_entry(options={"selected_units": ["my-uuid"]})
+    with patch.object(hass.config_entries, "async_setup", return_value=True):
+        await hass.config_entries.async_add(entry)
+
+    address = "AA:BB:CC:DD:EE:FF"
+    uuid = "aabbccddeeff"
+    (tmp_path / ".storage").mkdir(exist_ok=True)
+    cache = Cache(casambi_bt_select.get_cache_dir(hass))
+    await cache.setUuid(uuid)
+    async with cache as folder:
+        catalog_file = folder / "net.json"
+        await catalog_file.write_text('{"network":{"revision":1}}')
+    unit = {
+        "type": 1,
+        "deviceID": 1,
+        "uuid": "my-uuid",
+        "address": address,
+        "name": "Desk",
+        "firmware": 1,
+    }
+    fresh = {
+        "status": "OK",
+        "network": {
+            "revision": 2,
+            "name": "Test",
+            "protocolVersion": 1,
+            "units": [unit, {**unit, "deviceID": 2, "uuid": "new-uuid", "name": "New"}],
+            "grid": {"cells": []},
+            "scenes": [{"sceneID": 7, "name": "Hidden", "hidden": True}],
+        },
+    }
+    offline = True
+
+    def cloud(request):
+        if request.url.path == f"/network/uuid/{uuid}":
+            return Response(200, json={"id": "net"})
+        if request.url.path == "/network/net/session":
+            expiry = datetime.now(UTC) + timedelta(days=1)
+            return Response(
+                200,
+                json={
+                    "session": "test",
+                    "network": "net",
+                    "manager": True,
+                    "keyID": 1,
+                    "expires": expiry.timestamp() * 1000,
+                },
+            )
+        if request.url.path == "/network/net/":
+            assert json.loads(request.content)["revision"] == 0
+            if offline:
+                raise ConnectError("Test cloud outage", request=request)
+            return Response(200, json=fresh)
+        assert request.url.path == "/fixture/1"
+        return Response(
+            200,
+            json={
+                "id": 1,
+                "model": "Test dimmer",
+                "vendor": "Test",
+                "mode": "",
+                "stateLength": 1,
+                "controls": [
+                    {
+                        "type": "DIMMER",
+                        "offset": 0,
+                        "length": 8,
+                        "default": 0,
+                        "readonly": False,
+                    }
+                ],
+            },
+        )
+
+    async with AsyncClient(transport=MockTransport(cloud)) as client:
+        active = catalog()
+        with (
+            patch.object(casambi_bt_select, "get_async_client", return_value=client),
+            patch.object(casambi_bt_select, "Casambi", return_value=active),
+        ):
+            api = CasambiApi(hass, entry, address, "pw")
+            hass.data[DOMAIN] = {entry.entry_id: api}
+            manager = hass.config_entries.options
+            with patch.object(
+                config_entries,
+                "_async_get_flow_handler",
+                return_value=config_flow.ConfigFlow,
+            ):
+                first = await manager.async_init(entry.entry_id)
+            flow_id = first["flow_id"]
+            command = {"next_step_id": "refresh_catalog"}
+            failed = await manager.async_configure(flow_id, command)
+            assert failed["step_id"] == "refresh_catalog"
+            assert api.catalog == (active, set())
+            assert (
+                json.loads(await catalog_file.read_bytes())["network"]["revision"] == 1
+            )
+            assert (await manager.async_configure(flow_id, {}))["type"] == "menu"
+
+            offline = False
+            refreshed = await manager.async_configure(flow_id, command)
+            assert refreshed["step_id"] == "units"
+            field, selector = next(iter(refreshed["data_schema"].schema.items()))
+            assert field.description["suggested_value"] == ["my-uuid"]
+            assert selector.config["options"] == [
+                {"value": "my-uuid", "label": "Desk"},
+                {"value": "new-uuid", "label": "New"},
+            ]
+            assert entry.options["selected_units"] == ["my-uuid"]
+            assert api.casa is active and api.available
+            assert api.catalog[1] == {"7"}
+            assert json.loads(await catalog_file.read_bytes()) == fresh
+            assert (
+                await manager.async_configure(
+                    flow_id, {"units": ["my-uuid", "new-uuid"]}
+                )
+            )["type"] == "menu"
+            with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+                await manager.async_configure(flow_id, {"next_step_id": "apply"})
+            reload.assert_called_once_with(entry.entry_id)
+            assert entry.options["selected_units"] == ["my-uuid", "new-uuid"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "pasted_id", ["AABBCCDDEEFF", "aa:bb:cc:dd:ee:ff", "  aabbccddeeff\n"]
+)
+async def test_menu_navigation_through_ha(tmp_path, pasted_id):
+    """Use HA's real setup flow with copied network IDs and cancel the import."""
     hass = HomeAssistant(str(tmp_path))
     loader.async_setup(hass)
     hass.config_entries = config_entries.ConfigEntries(hass, {})
@@ -495,7 +640,9 @@ async def test_menu_navigation_through_ha(tmp_path):
             return_value=config_flow.ConfigFlow,
         ),
         patch.object(config_flow, "async_scanner_count", return_value=1),
-        patch.object(config_flow, "_validate_input", return_value=("Demo", form)),
+        patch.object(
+            config_flow, "_validate_input", return_value=("Demo", form)
+        ) as connect,
     ):
         first = await manager.async_init(DOMAIN, context={"source": "user"})
         flow_id = first["flow_id"]
@@ -503,9 +650,17 @@ async def test_menu_navigation_through_ha(tmp_path):
         async def submit(data):
             return await manager.async_configure(flow_id, data)
 
-        assert (await submit({"address": "AA:BB:CC:DD:EE:FF", "password": "pw"}))[
+        invalid = await submit({"address": "GG:BB:CC:DD:EE:FF", "password": "pw"})
+        assert invalid["step_id"] == "user"
+        assert invalid["errors"] == {"base": "invalid_address"}
+        connect.assert_not_awaited()
+
+        assert (await submit({"address": pasted_id, "password": "pw"}))[
             "type"
         ] == "menu"
+        connect.assert_awaited_once_with(
+            hass, {"address": "AA:BB:CC:DD:EE:FF", "password": "pw"}
+        )
         await submit({"next_step_id": "scenes"})
         await submit({"Evening (1)": "light"})
         await submit({"next_step_id": "groups"})
@@ -524,8 +679,26 @@ async def test_menu_navigation_through_ha(tmp_path):
 @pytest.mark.parametrize(
     ("language", "expected"),
     [
-        ("en", ["Luminaires", "Groups", "Scenes", "Apply selection"]),
-        ("ru", ["Светильники", "Группы", "Сцены", "Применить выбор"]),
+        (
+            "en",
+            [
+                "Luminaires",
+                "Groups",
+                "Scenes",
+                "Refresh device list",
+                "Apply selection",
+            ],
+        ),
+        (
+            "ru",
+            [
+                "Светильники",
+                "Группы",
+                "Сцены",
+                "Обновить список устройств",
+                "Применить выбор",
+            ],
+        ),
     ],
 )
 async def test_settings_resources(tmp_path, language, expected):
@@ -537,9 +710,10 @@ async def test_settings_resources(tmp_path, language, expected):
     hass.config_entries = Mock()
     hass.config_entries.async_get_known_entry.return_value = entry
     hass.config_entries.async_get_entry.return_value = entry
+    network = catalog()
     hass.data[DOMAIN] = {
         entry.entry_id: SimpleNamespace(
-            available=True, casa=catalog(), hidden_scenes=set()
+            available=True, casa=network, catalog=(network, set())
         )
     }
     flow = config_flow.ConfigFlow.async_get_options_flow(entry)
@@ -547,6 +721,9 @@ async def test_settings_resources(tmp_path, language, expected):
     flow.handler = entry.entry_id
     menu = await flow.async_step_init()
     assert list(menu["menu_options"].values()) == expected
+    form = await flow.async_step_units()
+    [selector] = form["data_schema"].schema.values()
+    assert selector.config["options"] == [{"value": "my-uuid", "label": "Desk"}]
     for category in ("config", "options"):
         resources = await async_get_translations(hass, language, category, {DOMAIN})
         for step in ("select_objects", "units", "groups", "scenes"):
@@ -603,6 +780,19 @@ async def test_network_device_associations(tmp_path):
     hub = devices.async_get_or_create(
         config_entry_id=entry.entry_id, identifiers={(DOMAIN, "net")}, name="Demo"
     )
+    stale = devices.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={(DOMAIN, "old-luminaire")},
+        name="Stale luminaire",
+        via_device_id=hub.id,
+    )
+    separate_scene = devices.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={(DOMAIN, "net-scene-2")},
+        name="Evening",
+        via_device_id=hub.id,
+    )
+    devices.async_update_device(separate_scene.id, name_by_user="Custom device name")
     # Manually renamed before upgrading, while all four belonged to Demo.
     old_ids = {}
     for domain, uid in (
@@ -612,7 +802,11 @@ async def test_network_device_associations(tmp_path):
         ("number", "net-group-1"),
     ):
         row = entities.async_get_or_create(
-            domain, DOMAIN, uid, config_entry=entry, device_id=hub.id
+            domain,
+            DOMAIN,
+            uid,
+            config_entry=entry,
+            device_id=separate_scene.id if uid == "net-scene-2" else hub.id,
         )
         custom_id = f"{domain}.custom_{uid.replace('-', '_')}"
         old_ids[domain, uid] = entities.async_update_entity(
@@ -634,12 +828,17 @@ async def test_network_device_associations(tmp_path):
                 config_subentry_id=None,
                 device_info=entity.device_info,
             )
-            assert device.via_device_id == hub.id
+            assert device.via_device_id is None
             row = entities.async_get_or_create(
                 domain, DOMAIN, uid, config_entry=entry, device_id=device.id
             )
             assert row.entity_id == old_ids[domain, uid]
             assert row.device_id == device.id
+    assert devices.async_get(hub.id) is None
+    assert devices.async_get(stale.id) is None
+    kept_scene = entities.async_get(old_ids["scene", "net-scene-2"])
+    assert kept_scene.device_id == separate_scene.id
+    assert devices.async_get(separate_scene.id).name_by_user == "Custom device name"
     group = entities.async_get(old_ids["light", "net-group-1"]).device_id
     assert entities.async_get(old_ids["number", "net-group-1"]).device_id == group
     assert (
@@ -651,7 +850,7 @@ async def test_network_device_associations(tmp_path):
         )
         == 3
     )
-    assert len(dr.async_entries_for_config_entry(devices, entry.entry_id)) == 4
+    assert len(dr.async_entries_for_config_entry(devices, entry.entry_id)) == 3
 
     # Change one scene's domain and deselect the group. Keep the scene's device
     # identity even during the interval before the new platform registers it.
@@ -669,7 +868,7 @@ async def test_network_device_associations(tmp_path):
     ):
         await casambi_bt_select.async_setup_entry(hass, updated)
     assert devices.async_get(group) is None
-    assert devices.async_get(scene_device).via_device_id == hub.id
+    assert devices.async_get(scene_device).via_device_id is None
     assert (
         entities.async_get(old_ids["scene", "net-scene-2"]).entity_id
         == old_ids["scene", "net-scene-2"]
