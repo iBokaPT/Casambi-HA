@@ -27,6 +27,7 @@ from custom_components.casambi_bt_select import (
     CasambiApi,
     binary_sensor,
     config_flow,
+    entities,
     light,
     number,
     scene,
@@ -139,7 +140,7 @@ async def test_upgrade_options_reload_and_registry(tmp_path):
         hass.config_entries.async_get_entry.return_value = entry
         hass.config_entries.async_forward_entry_setups = AsyncMock()
         with (
-            patch.object(casambi_bt_select, "Casambi", return_value=network),
+            patch.object(casambi_bt_select, "CasambiConnection", return_value=network),
             patch.object(casambi_bt_select, "get_async_client"),
             patch.object(CasambiApi, "connect", new_callable=AsyncMock),
         ):
@@ -363,7 +364,7 @@ async def test_scene_light_commands_and_state():
                         state="on", attributes={"brightness": 84}
                     ),
                 ),
-                patch.object(light, "async_dispatcher_connect"),
+                patch.object(entities, "async_dispatcher_connect"),
             ):
                 lamp._api.connection_signal = "test_connection"  # noqa: SLF001
                 await lamp.async_added_to_hass()
@@ -437,7 +438,7 @@ async def test_standalone_loader_and_config_flow(tmp_path, discovered, mode):
     }
     entry = make_entry(options=result["options"])
     with (
-        patch.object(casambi_bt_select, "Casambi", return_value=network),
+        patch.object(casambi_bt_select, "CasambiConnection", return_value=network),
         patch.object(casambi_bt_select, "get_async_client"),
     ):
         api = CasambiApi(hass, entry, address, "pw")
@@ -473,7 +474,7 @@ async def test_visibility_from_library_cache(tmp_path):
         "Neon (3)": "3",
     }
     with (
-        patch.object(casambi_bt_select, "Casambi", return_value=network),
+        patch.object(casambi_bt_select, "CasambiConnection", return_value=network),
         patch.object(casambi_bt_select, "get_async_client"),
     ):
         api = CasambiApi(hass, make_entry(), "addr", "pw")
@@ -576,7 +577,7 @@ async def test_refresh_catalog_from_options(tmp_path):
         active = catalog()
         with (
             patch.object(casambi_bt_select, "get_async_client", return_value=client),
-            patch.object(casambi_bt_select, "Casambi", return_value=active),
+            patch.object(casambi_bt_select, "CasambiConnection", return_value=active),
         ):
             api = CasambiApi(hass, entry, address, "pw")
             hass.data[DOMAIN] = {entry.entry_id: api}
@@ -815,7 +816,7 @@ async def test_network_device_associations(tmp_path):
     network = catalog()
     for _ in range(2):
         with (
-            patch.object(casambi_bt_select, "Casambi", return_value=network),
+            patch.object(casambi_bt_select, "CasambiConnection", return_value=network),
             patch.object(casambi_bt_select, "get_async_client"),
             patch.object(CasambiApi, "connect", new_callable=AsyncMock),
         ):
@@ -862,7 +863,7 @@ async def test_network_device_associations(tmp_path):
     hass.config_entries.async_get_known_entry.return_value = updated
     hass.config_entries.async_get_entry.return_value = updated
     with (
-        patch.object(casambi_bt_select, "Casambi", return_value=network),
+        patch.object(casambi_bt_select, "CasambiConnection", return_value=network),
         patch.object(casambi_bt_select, "get_async_client"),
         patch.object(CasambiApi, "connect", new_callable=AsyncMock),
     ):

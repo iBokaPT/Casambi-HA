@@ -8,6 +8,7 @@ from typing import Final, cast
 from CasambiBt import Group as CasambiGroup, Scene as CasambiScene, Unit as CasambiUnit
 
 from homeassistant.core import callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import DeviceInfo, Entity, EntityDescription
 
 from . import DOMAIN, CasambiApi
@@ -44,6 +45,15 @@ class CasambiEntity(Entity, metaclass=ABCMeta):
     def available(self) -> bool:
         """Return True if entity is available."""
         return self._api.available
+
+    async def async_added_to_hass(self) -> None:
+        """Update availability when the shared Bluetooth link changes."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass, self._api.connection_signal, self.async_write_ha_state
+            )
+        )
 
     @callback
     def _change_callback(self, _unit: CasambiUnit) -> None:
@@ -112,7 +122,7 @@ class CasambiNetworkGroup(CasambiNetworkEntity, metaclass=ABCMeta):
     def available(self) -> bool:
         """Return true if any of the units in the group is available."""
         return super().available and any(
-            unit.online for unit in self._unit_map.values()
+            self._api.unit_is_online(unit) for unit in self._unit_map.values()
         )
 
     @callback
@@ -134,6 +144,7 @@ class CasambiNetworkGroup(CasambiNetworkEntity, metaclass=ABCMeta):
 
     async def async_added_to_hass(self) -> None:
         """Run when the group is about to be added to hass."""
+        await super().async_added_to_hass()
         group = cast("CasambiGroup", self._obj)
         for unit in group.units:
             self._api.register_unit_updates(unit, self._change_callback)
@@ -177,7 +188,7 @@ class CasambiUnitEntity(CasambiEntity, metaclass=ABCMeta):
     def available(self) -> bool:
         """Return True if the unit is available."""
         unit = cast("CasambiUnit", self._obj)
-        return super().available and unit.online
+        return super().available and self._api.unit_is_online(unit)
 
     @callback
     def _change_callback(self, unit: CasambiUnit) -> None:
@@ -193,6 +204,7 @@ class CasambiUnitEntity(CasambiEntity, metaclass=ABCMeta):
 
     async def async_added_to_hass(self) -> None:
         """Run when the unit is about to be added to hass."""
+        await super().async_added_to_hass()
         unit = cast("CasambiUnit", self._obj)
         self._api.register_unit_updates(unit, self._change_callback)
 
