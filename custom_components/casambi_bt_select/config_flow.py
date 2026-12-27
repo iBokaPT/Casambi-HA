@@ -10,7 +10,7 @@ from typing import Any
 from CasambiBt import Casambi, UnitControlType
 from CasambiBt._network import Network
 from CasambiBt.errors import AuthenticationError, CasambiBtError, NetworkNotFoundError
-from httpx import HTTPError
+from httpx import HTTPError, HTTPStatusError, RequestError, codes
 import voluptuous as vol
 
 from homeassistant import config_entries
@@ -420,7 +420,6 @@ class CasambiOptionsFlow(ImportSteps, config_entries.OptionsFlowWithReload):
         """Refresh from Casambi and open the updated luminaire list."""
         if user_input is not None:
             return await self.async_step_select_objects()
-
         entry = self.config_entry
         api: CasambiApi | None = self.hass.data.get(DOMAIN, {}).get(entry.entry_id)
         if api is None or not api.available:
@@ -439,12 +438,33 @@ class CasambiOptionsFlow(ImportSteps, config_entries.OptionsFlowWithReload):
             KeyError,
             TypeError,
         ) as err:
-            _LOGGER.warning(
-                "Could not refresh the Casambi catalog (%s)", type(err).__name__
+            status = (
+                err.response.status_code if isinstance(err, HTTPStatusError) else None
             )
+            if isinstance(err, AuthenticationError):
+                # The pinned library includes the HTTP code before the response body.
+                login_status = re.match(r"Login failed: (\d{3})\b", str(err))
+                if login_status:
+                    status = int(login_status[1])
+            _LOGGER.warning(
+                "Could not refresh the Casambi catalog (%s%s)",
+                type(err).__name__,
+                f", HTTP {status}" if status is not None else "",
+            )
+            if status in (codes.UNAUTHORIZED, codes.FORBIDDEN, codes.GONE) or (
+                isinstance(err, AuthenticationError) and status is None
+            ):
+                reason = "catalog_auth"
+            elif isinstance(err, RequestError):
+                reason = "catalog_offline"
+            elif status is not None:
+                reason = "catalog_service"
+            else:
+                reason = "catalog_data"
             return self.async_show_form(
                 step_id="refresh_catalog",
                 data_schema=vol.Schema({}),
+                errors={"base": reason},
             )
 
         if (

@@ -21,7 +21,7 @@
   "requirements": [
     "casambi-bt==0.3.2"
   ],
-  "version": "0.3.5",
+  "version": "0.3.6",
   "after_dependencies": [
     "frontend"
   ]

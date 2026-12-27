@@ -106,13 +106,19 @@
             },
             "refresh_catalog": {
                 "title": "Geräteliste konnte nicht aktualisiert werden",
-                "description": "Prüfe, ob Home Assistant die Casambi-Cloud erreichen kann, und versuche es erneut. Deine Auswahl bleibt erhalten.",
+                "description": "Deine Geräteauswahl wurde beibehalten.",
                 "submit": "Zurück zur Auswahl"
             }
         },
         "abort": {
             "network_unavailable": "Mit dem Casambi-Netzwerk verbinden und die Optionen erneut öffnen.",
             "selection_changed": "Die Konfiguration hat sich geändert. Die Optionen erneut öffnen."
+        },
+        "error": {
+            "catalog_auth": "Die Casambi Cloud hat die gespeicherten Netzwerk-Zugangsdaten nicht akzeptiert.",
+            "catalog_offline": "Home Assistant konnte die Casambi Cloud nicht erreichen. Versuche es erneut, sobald die Verbindung wieder verfügbar ist.",
+            "catalog_service": "Die Casambi Cloud hat einen Fehler zurückgegeben. Versuche es später erneut.",
+            "catalog_data": "Home Assistant konnte den Casambi-Katalog nicht verarbeiten oder speichern. Details findest du im Systemprotokoll."
         }
     },
     "selector": {

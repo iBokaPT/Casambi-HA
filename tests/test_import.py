@@ -18,6 +18,7 @@ from CasambiBt import (
     UnitType,
 )
 from CasambiBt._cache import Cache
+from CasambiBt._network import Network
 from httpx import AsyncClient, ConnectError, MockTransport, Response
 from PIL import Image
 import pytest
@@ -490,8 +491,9 @@ async def test_visibility_from_library_cache(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_refresh_catalog_from_options(tmp_path):
-    """Fetch a fresh cloud catalog and preserve import choices when the fetch fails."""
+@pytest.mark.parametrize("renew_session", [False, True])
+async def test_refresh_catalog_from_options(tmp_path, renew_session):
+    """Reuse a cloud session or renew it with the saved password without a prompt."""
     hass = HomeAssistant(str(tmp_path))
     loader.async_setup(hass)
     hass.config_entries = config_entries.ConfigEntries(hass, {})
@@ -531,16 +533,25 @@ async def test_refresh_catalog_from_options(tmp_path):
         },
     }
     offline = True
+    catalog_current = False
+    login_allowed = True
+    session_rejected = False
+    login_requests = []
+    lookup_requests = []
 
     def cloud(request):
         if request.url.path == f"/network/uuid/{uuid}":
+            lookup_requests.append(request.url.path)
             return Response(200, json={"id": "net"})
         if request.url.path == "/network/net/session":
+            login_requests.append(json.loads(request.content)["password"])
+            if not login_allowed:
+                return Response(403)
             expiry = datetime.now(UTC) + timedelta(days=1)
             return Response(
                 200,
                 json={
-                    "session": "test",
+                    "session": "original" if len(login_requests) == 1 else "renewed",
                     "network": "net",
                     "manager": True,
                     "keyID": 1,
@@ -548,9 +559,15 @@ async def test_refresh_catalog_from_options(tmp_path):
                 },
             )
         if request.url.path == "/network/net/":
-            assert json.loads(request.content)["revision"] == 0
+            assert json.loads(request.content)["revision"] == (
+                2 if catalog_current else 1
+            )
             if offline:
                 raise ConnectError("Test cloud outage", request=request)
+            if session_rejected and request.headers["X-Casambi-Session"] == "original":
+                return Response(401)
+            if catalog_current:
+                return Response(200, json={"status": "UPTODATE"})
             return Response(200, json=fresh)
         assert request.url.path == "/fixture/1"
         return Response(
@@ -574,12 +591,16 @@ async def test_refresh_catalog_from_options(tmp_path):
         )
 
     async with AsyncClient(transport=MockTransport(cloud)) as client:
+        existing_network = Network(uuid, client, cache)
+        await existing_network.load()
+        await existing_network.logIn(entry.data["password"])
+        login_allowed = False
         active = catalog()
         with (
             patch.object(casambi_bt_select, "get_async_client", return_value=client),
             patch.object(casambi_bt_select, "CasambiConnection", return_value=active),
         ):
-            api = CasambiApi(hass, entry, address, "pw")
+            api = CasambiApi(hass, entry, address, entry.data["password"])
             hass.data[DOMAIN] = {entry.entry_id: api}
             manager = hass.config_entries.options
             with patch.object(
@@ -592,6 +613,7 @@ async def test_refresh_catalog_from_options(tmp_path):
             command = {"next_step_id": "refresh_catalog"}
             failed = await manager.async_configure(flow_id, command)
             assert failed["step_id"] == "refresh_catalog"
+            assert failed["errors"] == {"base": "catalog_offline"}
             assert api.catalog == (active, set())
             assert (
                 json.loads(await catalog_file.read_bytes())["network"]["revision"] == 1
@@ -599,6 +621,19 @@ async def test_refresh_catalog_from_options(tmp_path):
             assert (await manager.async_configure(flow_id, {}))["type"] == "menu"
 
             offline = False
+            if renew_session:
+                session_rejected = True
+                failed = await manager.async_configure(flow_id, command)
+                assert failed["step_id"] == "refresh_catalog"
+                assert failed["errors"] == {"base": "catalog_auth"}
+                assert not failed["data_schema"].schema
+                assert api.casa is active and api.available
+                assert (
+                    json.loads(await catalog_file.read_bytes())["network"]["revision"]
+                    == 1
+                )
+                assert (await manager.async_configure(flow_id, {}))["type"] == "menu"
+                login_allowed = True
             refreshed = await manager.async_configure(flow_id, command)
             assert refreshed["step_id"] == "units"
             field, selector = next(iter(refreshed["data_schema"].schema.items()))
@@ -616,6 +651,20 @@ async def test_refresh_catalog_from_options(tmp_path):
                     flow_id, {"units": ["my-uuid", "new-uuid"]}
                 )
             )["type"] == "menu"
+            catalog_current = True
+            login_allowed = False
+            assert (await manager.async_configure(flow_id, command))[
+                "step_id"
+            ] == "units"
+            assert (
+                await manager.async_configure(
+                    flow_id, {"units": ["my-uuid", "new-uuid"]}
+                )
+            )["type"] == "menu"
+            assert lookup_requests == [f"/network/uuid/{uuid}"]
+            assert login_requests == [entry.data["password"]] * (
+                3 if renew_session else 1
+            )
             with patch.object(hass.config_entries, "async_schedule_reload") as reload:
                 await manager.async_configure(flow_id, {"next_step_id": "apply"})
             reload.assert_called_once_with(entry.entry_id)

@@ -99,13 +99,19 @@
             },
             "refresh_catalog": {
                 "title": "Apparaatlijst kon niet worden vernieuwd",
-                "description": "Controleer of Home Assistant de Casambi-cloud kan bereiken en probeer het opnieuw. Je selectie blijft behouden.",
+                "description": "Je apparaatselectie is behouden.",
                 "submit": "Terug naar selectie"
             }
         },
         "abort": {
             "network_unavailable": "Maak verbinding met het Casambi-netwerk en open de opties opnieuw.",
             "selection_changed": "De configuratie is gewijzigd. Open de opties opnieuw."
+        },
+        "error": {
+            "catalog_auth": "De Casambi Cloud heeft de opgeslagen netwerkgegevens niet geaccepteerd.",
+            "catalog_offline": "Home Assistant kon de Casambi Cloud niet bereiken. Probeer het opnieuw zodra de verbinding beschikbaar is.",
+            "catalog_service": "De Casambi Cloud heeft een fout gemeld. Probeer het later opnieuw.",
+            "catalog_data": "Home Assistant kon de Casambi-catalogus niet verwerken of opslaan. Zie het systeemlogboek voor details."
         }
     },
     "selector": {

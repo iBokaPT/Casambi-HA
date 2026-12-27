@@ -16,7 +16,7 @@ from bleak.backends.device import BLEDevice
 from CasambiBt import Casambi, Group, Scene, Unit, UnitControlType
 from CasambiBt._cache import Cache
 from CasambiBt._constants import CASA_UUID
-from CasambiBt._network import Network
+from CasambiBt._network import SESSION_CACHE_FILE, TYPES_CACHE_FILE, Network
 from CasambiBt.errors import AuthenticationError, BluetoothError, NetworkNotFoundError
 
 from homeassistant.components import bluetooth
@@ -39,6 +39,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.httpx_client import get_async_client
 from homeassistant.helpers.typing import ConfigType
 
+from .catalog import CatalogRefreshNetwork
 from .connection import CasambiConnection
 from .const import DOMAIN, PLATFORMS
 from .selection import ImportSelection
@@ -339,27 +340,52 @@ class CasambiApi:
                 )
             )
             try:
-                # The pinned library requests a full catalog from an empty cache
-                # and reports cloud failures instead of falling back to old data.
                 refresh_dir = Path(temporary.name) / "cache"
                 refresh_cache = Cache(refresh_dir)
                 await refresh_cache.setUuid(uuid)
-                network = Network(uuid, get_async_client(self.hass), refresh_cache)
-                await network.load()
-                await network.logIn(self.password)
-                await network.update()
-
-                filename = f"{network_id}.json"
-                fresh_file = refresh_dir / uuid / filename
-                hidden = await self.hass.async_add_executor_job(
-                    _read_hidden_scene_ids, fresh_file
-                )
                 live_cache = Cache(live_cache_dir)
                 await live_cache.setUuid(uuid)
+                filename = f"{network_id}.json"
+                cached_files = (SESSION_CACHE_FILE, TYPES_CACHE_FILE, filename)
+                snapshot: dict[str, bytes] = {}
+                async with live_cache as source:
+                    for name in cached_files:
+                        try:
+                            snapshot[name] = await (source / name).read_bytes()
+                        except FileNotFoundError:
+                            continue
+
+                async with refresh_cache as target:
+                    for name, data in snapshot.items():
+                        await (target / name).write_bytes(data)
+
+                revision = 0
+                if filename in snapshot:
+                    try:
+                        revision = int(
+                            json.loads(snapshot[filename])["network"]["revision"]
+                        )
+                    except (ValueError, KeyError, TypeError):
+                        _LOGGER.debug("Cached Casambi catalog has no usable revision")
+                network = CatalogRefreshNetwork(
+                    uuid, get_async_client(self.hass), refresh_cache, network_id
+                )
+                await network.load()
+                fresh = await network.fetch_catalog(self.password, revision)
+                if fresh is not None:
+                    async with refresh_cache as target:
+                        await (target / filename).write_bytes(fresh)
+
+                await network.update(forceOffline=True)
+                hidden = await self.hass.async_add_executor_job(
+                    _read_hidden_scene_ids, refresh_dir / uuid / filename
+                )
                 async with live_cache as target:
-                    await self.hass.async_add_executor_job(
-                        fresh_file.replace, Path(target) / filename
-                    )
+                    for name in cached_files:
+                        staged = refresh_dir / uuid / name
+                        await self.hass.async_add_executor_job(
+                            staged.replace, Path(target) / name
+                        )
                 self._refreshed_catalog = (network, hidden)
             finally:
                 await self.hass.async_add_executor_job(temporary.cleanup)

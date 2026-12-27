@@ -105,13 +105,19 @@
       },
       "refresh_catalog": {
         "title": "Could not refresh the device list",
-        "description": "Check that Home Assistant can reach Casambi Cloud and try again. Your current selection is still available.",
+        "description": "Your device selection was kept.",
         "submit": "Return to selection"
       }
     },
     "abort": {
       "network_unavailable": "Connect to this Casambi network and open the options again.",
       "selection_changed": "The configuration changed while this form was open. Reopen the options."
+    },
+    "error": {
+      "catalog_auth": "Casambi Cloud did not accept the saved network credentials.",
+      "catalog_offline": "Home Assistant could not reach Casambi Cloud. Try again when the connection is available.",
+      "catalog_service": "Casambi Cloud returned an error. Please try again later.",
+      "catalog_data": "Home Assistant could not process or save the Casambi catalog. See the system log for details."
     }
   },
   "selector": {
